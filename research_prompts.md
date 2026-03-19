@@ -1,87 +1,73 @@
-# Research Prompts — Creative Ideas for Explorer Mode
+# Research Prompts — Creative Ideas for Explorer Mode (C)
 
-These are provocative "what if" questions to seed novel approaches.
-When in Explorer mode, pick one and run with it for 3-5 iterations.
+## High-Priority: Known Winners
+
+1. **Implement pdqsort (Pattern-Defeating Quicksort)** — Rust's default unstable sort. Detects sorted/reverse/equal patterns for O(n) best case. Branchless partitioning. Heapsort fallback. This is the algorithm to beat in modern sorting.
+
+2. **Implement introsort with dual-pivot partitioning** — Java's approach: two pivots create 3 partitions, reducing average comparisons by ~5% vs single-pivot.
+
+3. **LSD Radix sort (base-256)** — O(n) for 32-bit integers. 4 passes, 256 buckets each. Study baselines.c for reference. The key question: can you beat comparison-based qsort on random data?
+
+4. **Adaptive mergesort with natural run detection** — Timsort's core idea in C: scan for ascending/descending runs, merge intelligently. Should destroy on nearly_sorted, organ_pipe, sorted_asc/desc.
+
+## Cache & Memory Optimization
+
+5. **Block partition quicksort** — Buffer comparison results in small arrays to avoid branch mispredictions. Process blocks of 64-128 elements, store indices, then rearrange. Key insight from BlockQuicksort paper.
+
+6. **Cache-oblivious merge sort** — Recursive structure naturally fits cache hierarchy. Use funnel-merge for optimal cache behavior at all levels.
+
+7. **In-place merge using block rotation** — WikiSort/GrailSort approach. Avoid malloc entirely. Rotate blocks to merge without extra memory.
+
+8. **Tiled radix sort** — Process data in cache-line-sized tiles. Scatter phase writes to 256 buckets but tiles keep writes local.
 
 ## Hybrid & Adaptive Strategies
 
-1. **Entropy-based switching**: Sample the first ~1% of data, estimate entropy. Low entropy → counting/radix. High entropy → comparison sort. Medium → hybrid.
+9. **Entropy-based dispatch** — Sample first ~64 elements. Estimate unique count. Few unique → counting sort. Sorted → detect and shortcut. Random → quicksort. Small range integers → radix.
 
-2. **Run-length profiling**: Scan for natural runs (ascending/descending). Many short runs → quicksort. Few long runs → natural merge sort. One run → already sorted, return.
+10. **Three-way partitioning (Dutch National Flag)** — Critical for few_unique and all_equal. Partition into <pivot, =pivot, >pivot. Eliminates redundant comparisons on duplicates.
 
-3. **Duplicate detector**: Count unique values in a sample. If < sqrt(n) unique → switch to counting sort or 3-way partition. Common in real databases.
+11. **Dual-algorithm: radix for random, quicksort for structured** — Sample the data. If it looks uniformly distributed → radix sort (O(n)). If it shows structure (runs, duplicates) → adaptive quicksort.
 
-4. **Presortedness-aware quicksort**: Before partitioning, check if the subarray has few inversions (sample-based). If nearly sorted → use insertion sort even for larger subarrays.
+12. **Powersort merge policy** — When using run-based mergesort, use the mathematically optimal merge ordering from Powersort (now in CPython 3.11+).
 
-5. **pdqsort in Python**: Implement pattern-defeating quicksort — detect sorted/reverse/equal patterns and shortcut. Use heapsort fallback for depth limit.
+## Small-Array Optimization
 
-## Data Structure Approaches
+13. **Sorting networks for n ≤ 16** — Hardcoded optimal comparison sequences. Branchless using conditional moves. Used as base case. AlphaDev found novel networks that beat LLVM's.
 
-6. **Tournament tree sort**: Build a tournament/winner tree for efficient repeated minimum extraction. May beat heapsort on cache behavior.
+14. **Unrolled insertion sort** — For n ≤ 32, fully unrolled insertion with sentinels. Eliminates branch overhead.
 
-7. **B-tree sort**: Insert elements into a B-tree-like structure sized for cache lines, then in-order traverse. Cache-oblivious.
+15. **SWAP-based sort for n ≤ 8** — Hardcoded sequences: sort2, sort3, sort4, ... sort8. All branchless using `tmp = (a<b) ? a : b` style conditional moves.
 
-8. **Skip list sort**: Build a skip list (O(n log n) inserts) then traverse. Different memory access pattern than comparison sorts.
+## Branchless Techniques
 
-9. **Trie-based sort for integers**: Convert to binary, insert into a trie, traverse. O(n * k) where k = bit width.
+16. **Branchless comparison and swap** — `int mn = a < b ? a : b; int mx = a + b - mn;` — the compiler can use cmov instead of branch.
 
-## Mathematical / Theoretical
+17. **Branchless partition** — Instead of `if (arr[i] < pivot) swap`, compute mask and accumulate indices. Process in blocks.
 
-10. **Learned CDF sorting**: Sample ~1% of elements, fit a linear/piecewise model of the CDF. Use the model to predict each element's position. Place elements at predicted positions, then fix up with insertion sort.
-
-11. **Bucket sort with adaptive bucket count**: Choose bucket count based on data range and distribution. Use `max-min / n` to estimate density.
-
-12. **Multi-pivot partitioning**: Instead of 1 pivot (quicksort) or 2 pivots (dual-pivot), use 3-7 pivots chosen from sample quantiles. More buckets = fewer recursion levels.
-
-13. **Sorting by repeated halving**: Divide array by median into halves, recurse. Use median-of-medians for guaranteed O(n) median finding.
-
-## Unconventional Ideas
-
-14. **Gravity sort / Bead sort analog**: Map values to a matrix representation, "drop" beads. In practice: use columnar counting per digit position.
-
-15. **Patience sorting**: Deal elements into piles (like patience card game), then merge piles. Naturally adapts to presortedness — number of piles = length of longest decreasing subsequence.
-
-16. **Block merge sort (WikiSort)**: In-place stable merge sort using block rearrangement. Rotates blocks instead of using temporary arrays.
-
-17. **Spread sort**: Hybrid of radix sort and comparison sort. Uses the most significant differing bits to bucket, then comparison sort within buckets.
-
-18. **Library sort (gapped insertion)**: Insertion sort with gaps left in the array (like library shelves). Reduces shifts from O(n²) to O(n log n) amortized.
-
-## Micro-optimization Ideas
-
-19. **Branchless comparisons**: Replace `if a < b` with arithmetic: `(a - b) >> 63` gives 0 or -1. Build branchless min/max operations. Reduces branch mispredictions.
-
-20. **Sentinel-based insertion sort**: Place a sentinel (minimum value) at position 0 to eliminate bounds checking in the inner loop. Saves one comparison per iteration.
-
-21. **Unrolled merge**: Merge two sorted arrays but process 4 elements at a time instead of 1. Reduces loop overhead.
-
-22. **Tail-call elimination**: Convert recursive quicksort to iterative with explicit stack. Recurse on smaller partition, loop on larger (limits stack depth).
-
-23. **Median approximation**: For pivot selection, use "ninther" (median of three medians of three) on large arrays. Better pivot quality = more balanced partitions.
-
-24. **Insertion sort with binary search**: Use binary search to find insertion point (reduces comparisons from O(n) to O(log n) per element), though shifts are still O(n).
+18. **Predicated moves in merge** — During merge phase, avoid `if` on comparisons. Use arithmetic to select source.
 
 ## Radical Ideas
 
-25. **Self-modifying sort**: At runtime, profile the first 1000 elements. Based on detected patterns, dynamically compose a sorting pipeline from building blocks.
+19. **Learned CDF sort for integers** — Sample ~1% of array, fit a piecewise-linear CDF. Use model to predict bucket for each element. Fix up with insertion sort. Near-O(n) on smooth distributions.
 
-26. **Sorting network generator**: For small fixed sizes (≤32), generate an optimal sorting network. Use as the base case for recursive sorts.
+20. **Self-profiling sort** — Run first 1000 elements through a quick analysis: check sortedness, unique count, range. Build a dispatch table. Execute optimal algorithm per detected pattern.
 
-27. **Fractal sort**: Recursively partition using different strategies at each level — radix at top, quicksort in middle, insertion at bottom.
+21. **Multi-pivot sample sort** — Choose 7-15 pivots from a sample. Single-pass classification into buckets (branchless binary search tree over pivots). Recurse. Inspired by IPS4o.
 
-28. **Information-theoretic sort**: Track remaining entropy (lg of remaining permutations). Choose comparison that maximizes information gain (eliminates most permutations).
+22. **Parallel prefix merge** — When merging two sorted arrays, use the structure of the merge to predict where elements go, reducing actual data movement.
 
-29. **Ensemble sort**: Run 3 different algorithms on small samples of the data. Pick the fastest one for the full sort.
+23. **Compressed comparison sort** — For few_unique: don't sort individual elements. Build (value, count) pairs, sort those, then expand. O(k log k + n) where k = unique count.
 
-30. **Reverse engineering Timsort's weaknesses**: Study what inputs make Python's sorted() slowest. Build an algorithm that specifically targets those distributions.
+24. **Run-adaptive radix sort** — Check if data is partially sorted. If many natural runs exist, use merge-based approach. If random, switch to radix. The check is O(n) with a single pass.
+
+25. **Fractal quicksort** — Different pivot selection at each recursion depth: ninther at top, median-of-3 in middle, first element at bottom. Adapts overhead to partition size.
 
 ---
 
-## How to Use These
+## How to Use
 
-1. Pick a prompt that excites you
-2. Sketch the approach in `strategies.md` under "Incubating"
-3. Implement a v1 in `candidate.py`
-4. Run evaluation — if within 30% of baseline, iterate
-5. After 3-5 iterations, graduate or abandon
-6. Even abandoned ideas may have useful sub-components — note them
+1. Pick a prompt — prioritize 1-4 (known winners) first
+2. Implement in candidate.c
+3. Test and benchmark
+4. Log results and insights in strategies.md
+5. Even failed approaches teach — note what killed them

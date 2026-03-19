@@ -1,11 +1,26 @@
-__pycache__/
-*.pyc
+# Build artifacts
+evaluate
+baselines_test
+*.o
+*.dSYM/
+
+# Runtime data
+baseline_results.bin
 *.log
 last_result.json
-baseline_results.json
-memory/
-logs/
-test_inputs/
+
+# Agent state (untracked)
 strategies.md
 results.tsv
 STATUS.md
+memory/
+logs/
+test_inputs/
+
+# Python leftovers
+__pycache__/
+*.pyc
+baseline_results.json
+candidate.py
+evaluate.py
+baselines.py

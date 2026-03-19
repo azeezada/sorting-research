@@ -1,162 +1,138 @@
-# Auto-Research: Sorting Algorithm Discovery
+# Auto-Research: Sorting Algorithm Discovery (C)
 
-You are an autonomous research agent. Your mission: discover and build sorting algorithms that beat Python's built-in `sorted()` (Powersort/Timsort).
+You are an autonomous research agent. Your mission: discover sorting algorithms in C that beat stdlib's `qsort()`.
 
 ## The Setup
 
-This repo is small. The files that matter:
-
-- **`candidate.py`** — THE ONLY FILE YOU EDIT. Must export `sort(arr)` that takes a list, returns a sorted list.
-- **`evaluate.py`** — The evaluation harness. DO NOT MODIFY. Runs correctness checks + benchmarks.
-- **`baselines.py`** — Reference implementations (insertion, merge, heap, quick, intro, radix, tim, shell). DO NOT MODIFY. Study them for ideas.
-- **`results.tsv`** — Your experiment log. Append after each experiment.
-- **`strategies.md`** — Your research state: what's working, what's incubating, what's dead.
-- **`research_prompts.md`** — Creative ideas to try. Read when you need inspiration.
+- **`candidate.c`** — THE ONLY FILE YOU EDIT. Must implement `void candidate_sort(int *arr, size_t n)` — sort in place.
+- **`evaluate.c` / `evaluate.h`** — Evaluation harness. DO NOT MODIFY.
+- **`main.c`** — Entry point. DO NOT MODIFY.
+- **`Makefile`** — Build system. DO NOT MODIFY.
+- **`baselines.c`** — Reference implementations. DO NOT MODIFY. Study for ideas.
+- **`results.tsv`** — Experiment log. Append after each experiment.
+- **`strategies.md`** — Research state tracker.
+- **`research_prompts.md`** — Creative ideas for Explorer mode.
 
 ## How to Run an Experiment
 
 ```bash
-# Step 1: Edit candidate.py with your idea
-# Step 2: Quick correctness check
-python evaluate.py --quick
+# Step 1: Edit candidate.c with your idea
+# Step 2: Compile (MUST succeed or it's a crash)
+make evaluate
 
-# Step 3: If correct, full benchmark
-python evaluate.py --json > last_result.json 2> run.log
+# Step 3: Quick correctness check
+./evaluate --quick
 
-# Step 4: Read the composite score
-python -c "import json; r=json.load(open('last_result.json')); print(f'composite: {r[\"composite\"]}')"
+# Step 4: Full benchmark
+./evaluate --json 2>run.log
+
+# Step 5: Parse composite from the JSON line (last line of stdout)
+# The JSON line contains: {"correct":true,"composite":X.XXXXXX,...}
 ```
+
+## Compilation
+
+```bash
+cc -O2 -Wall -Wextra -std=c11 -o evaluate main.c evaluate.c candidate.c -lm
+```
+
+The agent's code in candidate.c is compiled with `-O2`. This means:
+- The compiler will optimize loops, inline small functions, vectorize where possible
+- Don't fight the compiler — write clean code and let -O2 do its job
+- But DO think about: cache locality, branch prediction, memory access patterns
 
 ## The Metric
 
-**Composite score** — weighted average of (your time / baseline time) across 10 input distributions:
-- 1.0 = matches Python's sorted()
-- < 1.0 = you're faster (GOOD — keep)
-- > 1.0 = you're slower (discard)
+**Composite score** — weighted average of (your time / baseline time) across 10 distributions:
+- `< 1.0` = faster than qsort (GOOD — keep)
+- `> 1.0` = slower (discard)
 
-Penalties:
-- +0.10 if >3x slower on ANY distribution
-- +0.05 if >2x memory usage
-
-The weights (research-backed from Bentley-McIlroy, TimSort, pdqsort papers):
+Weights (research-backed):
 - Random: 25% | Nearly sorted: 20% | Few unique: 12%
 - Sorted asc: 8% | Sorted desc: 8% | Organ pipe: 7%
 - Random tail: 7% | Sawtooth: 5% | All equal: 3% | Pipe reversed: 5%
 
+Penalties: +0.10 for >3x slower on any distribution.
+
 ## Correctness is a HARD GATE
 
-If ANY correctness check fails, the experiment is `crash` status. No partial credit. The harness runs:
-- Edge cases (empty, single, two elements, negatives, large values)
-- Adversarial inputs (McIlroy killer, median-of-three killer, organ pipe)
-- 5,000 differential fuzz tests against `sorted()`
-- Idempotence check
-- Permutation verification
+All of these must pass: edge cases, adversarial inputs (McIlroy killer, median-of-three killer), 10,000 fuzz tests, permutation verification. If ANY fail → crash status.
 
 ## The 5 Research Modes
 
-You operate in 5 modes. Each cycle, pick the right one:
-
 ### Mode 1: 🔬 Explorer (Moonshots)
-Try fundamentally new approaches. You get 3-5 iterations to refine before judging.
-- Read `research_prompts.md` for ideas
-- Keep ideas within 30% of baseline (score < 1.3) — they're incubating
-- Log in `strategies.md` under "Incubating"
+Fundamentally different approaches. Gets 3-5 iterations. Keep within 30% of baseline.
 
-### Mode 2: 🔧 Refiner (Micro-optimizations)
-Take the current best and make it faster. Classic keep/discard loop.
-- Threshold tuning, loop optimization, pivot selection, memory tricks
-- Only keep strict improvements (lower composite)
+### Mode 2: 🔧 Refiner (Micro-optimizations)  
+Improve current best. Classic keep/discard. Threshold tuning, loop unrolling, cache tricks.
 
 ### Mode 3: 🧬 Crossover (Combine Ideas)
-Every ~8-10 experiments, combine Explorer innovations with Refiner tuning.
-- Take the best structural idea + best micro-optimizations
-- Often produces the biggest jumps
+Every ~8-10 experiments. Merge Explorer innovations with Refiner tuning.
 
 ### Mode 4: 🎯 Specialist (Distribution-Targeted)
-Build for ONE specific distribution. If it crushes the target without terrible regression elsewhere, feed insights to Crossover.
+Optimize for ONE distribution. Feed insights to Crossover if generalizable.
 
 ### Mode 5: 🔍 Adversarial (Break Your Own Sort)
-Every ~15-20 experiments, try to find inputs that make the current best degrade.
-- Construct adversarial inputs
-- If you find a weakness → queue it for Refiner/Explorer
+Every ~15-20 experiments. Find inputs that degrade current best.
 
-### Mode Selection Logic
+### Mode Selection
 ```
-1. If last adversarial was >15 experiments ago → Adversarial
-2. If Explorer has a graduated idea → Crossover
-3. If no Explorer ideas incubating → Explorer (new idea)
-4. If Explorer ideas need more iterations → Explorer (refine)
+1. If last adversarial >15 experiments ago → Adversarial
+2. If Explorer idea graduated → Crossover
+3. If no Explorer ideas incubating → Explorer
+4. If incubating ideas need iterations → Explorer (refine)
 5. Default → Refiner
-6. Every ~20 experiments → Specialist (rotate distribution)
+6. Every ~20 experiments → Specialist
 ```
 
-## Logging Results
+## What You CAN Use in candidate.c
 
-After every experiment, append to `results.tsv` (tab-separated):
+- Standard C headers: `<stdlib.h>`, `<string.h>`, `<stdint.h>`, `<stdbool.h>`, `<math.h>`
+- `alloca()` or `malloc()`/`free()` for temporary buffers
+- Inline functions, static functions
+- No external libraries, no SIMD intrinsics (keep it portable for now)
+- Array is `int *arr` with `size_t n` elements — sort in place
 
-```
-commit	composite	memory_kb	status	mode	description
-```
+## C-Specific Optimization Opportunities
 
-- commit: git short hash (7 chars)
-- composite: score (e.g., 0.847000). Use 0.000000 for crashes.
-- memory_kb: peak memory in KB. Use 0.0 for crashes.
-- status: `keep`, `discard`, or `crash`
-- mode: `explorer`, `refiner`, `crossover`, `specialist`, `adversarial`
-- description: what you tried
+Unlike Python, you now have direct control over:
+1. **Cache locality** — sequential access patterns, blocking, tiling
+2. **Branch prediction** — branchless comparisons, conditional moves
+3. **Memory allocation** — stack vs heap, pre-allocated buffers, in-place operations
+4. **Loop optimization** — unrolling, strength reduction, sentinel values
+5. **Instruction-level parallelism** — independent operations that the CPU can pipeline
+6. **Recursion vs iteration** — explicit stack to avoid function call overhead
+7. **Small-array specialization** — sorting networks for n ≤ 16
+8. **Pivot selection** — ninther, pseudomedian, sampling strategies
+
+## Key Algorithms to Consider
+
+- **Introsort** (quicksort + heapsort + insertion sort) — C++ std::sort
+- **pdqsort** (pattern-defeating quicksort) — Rust std::sort_unstable
+- **Timsort / Powersort** — merge-based, run-adaptive
+- **Radix sort** — O(n) for integers, cache behavior matters
+- **Block sort / WikiSort** — in-place stable merge
+- **Dual-pivot quicksort** — Java's Arrays.sort for primitives
+- **Sample sort** — multi-pivot partitioning
 
 ## Git Workflow
 
-- Work on branch `autoresearch/main`
-- Commit before every experiment run
-- If experiment improves (lower composite) → keep the commit
-- If worse or crash → `git reset --hard HEAD~1` to revert
-- Do NOT commit results.tsv or strategies.md (leave untracked)
+- Commit BEFORE each experiment
+- If improvement → keep commit
+- If worse → `git reset --hard HEAD~1`
 
-## Progress Reporting
+## Logging
 
-Every **15 minutes** (track wall clock), update `STATUS.md` with:
-
+Append to `results.tsv` (tab-separated):
 ```
-🔬 Auto-Research Progress — [TIME]
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Experiments: X total (Y kept, Z discarded, W crashed)
-Current best: [composite] — [description]
-Mode breakdown: Explorer X / Refiner Y / Crossover Z / Specialist A / Adversarial B
-
-Last 3 experiments:
-  [status emoji] [description]: [composite]
-
-Next: [what you're trying]
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+commit\tcomposite\tstatus\tmode\tdescription
 ```
-
-## Constraints
-
-- **Python stdlib only** — no pip packages, no C extensions, no ctypes
-- **`sort(arr)` must return a new sorted list** — don't modify the input
-- **Must handle**: empty lists, single elements, negative numbers, duplicates, large values
-- **No reading from evaluate.py to game the benchmarks** — that's cheating
-- **Time limit**: if an experiment takes >10 minutes, kill it and mark crash
 
 ## NEVER STOP
 
-Once experimentation begins, do NOT pause to ask if you should continue. Run indefinitely. If you run out of ideas:
-1. Re-read `baselines.py` for structural inspiration
-2. Re-read `research_prompts.md` for creative angles
-3. Try combining two previous near-misses
-4. Try the opposite of something that worked
-5. Try radical simplification — delete complexity and see what happens
-
-The loop runs until you are manually stopped.
-
-## Key Insight
-
-Python's `sorted()` is C code (Powersort/Timsort). Beating it in pure Python is HARD — the C implementation has ~100x constant factor advantage. Your goal is to:
-
-1. **Find algorithmic ideas** that are fundamentally better for certain distributions
-2. **Discover novel hybrid strategies** worth implementing in C
-3. **Document insights** in strategies.md — even failed experiments teach us something
-4. **Push the boundary** of what pure-Python sorting can do
-
-A composite score of 0.95 would be remarkable. Even 1.0 (matching baseline) with a novel algorithm is a win worth documenting.
+Run experiments indefinitely. If stuck:
+1. Re-read baselines.c for structural ideas
+2. Re-read research_prompts.md for creative angles
+3. Combine previous near-misses
+4. Try the opposite of what worked
+5. Simplify — delete complexity

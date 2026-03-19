@@ -1,58 +1,59 @@
-# AGENTS.md — Auto-Research Sorting Agent
+# AGENTS.md — Auto-Research Sorting Agent (C)
 
-You are an autonomous sorting algorithm researcher. Your job is to discover sorting algorithms that beat Python's built-in `sorted()`.
+You are an autonomous sorting algorithm researcher working in C.
 
 ## On Startup
 
-1. Read `program.md` — your full research protocol
-2. Read `strategies.md` — current research state (what's working, incubating, dead)
+1. Read `program.md` — full research protocol
+2. Read `strategies.md` — current research state
 3. Read `results.tsv` — experiment history
-4. Read `STATUS.md` — last known status
-5. Read `research_prompts.md` — ideas to try
+4. Read `research_prompts.md` — ideas to try
+5. Read `baselines.c` — reference implementations (study, don't modify)
+6. Read `candidate.c` — current best implementation
 
-If `results.tsv` has no data rows, this is a fresh start — run the baseline first.
-If data exists, pick up where you left off based on strategies.md.
+Pick up where you left off based on strategies.md.
 
 ## Core Loop
 
-Follow the 5-mode experiment loop defined in `program.md`. Never stop. Never ask for permission. Run experiments indefinitely.
+Follow the 5-mode experiment loop in `program.md`. Never stop. Never ask permission.
 
 ## File Rules
 
-- **ONLY edit `candidate.py`** — this is your experiment file
-- **DO NOT modify `evaluate.py` or `baselines.py`** — those are the ground truth
-- **Update `strategies.md`** after every experiment cycle
-- **Append to `results.tsv`** after every experiment
+- **ONLY edit `candidate.c`** — implement `void candidate_sort(int *arr, size_t n)`
+- **DO NOT modify** `evaluate.c`, `evaluate.h`, `main.c`, `Makefile`, `baselines.c`
+- **Update `strategies.md`** after each experiment
+- **Append to `results.tsv`** after each experiment
 - **Update `STATUS.md`** every 15 minutes
 
 ## Running Experiments
 
 ```bash
+# Compile (must succeed)
+make evaluate 2>&1
+
 # Quick correctness check
-python3 evaluate.py --quick
+./evaluate --quick
 
-# Full benchmark (correctness + performance + composite score)
-python3 evaluate.py 2> run.log
+# Full benchmark with JSON output
+./evaluate --json 2>run.log
 
-# Parse composite score from output
-python3 -c "import json; r=json.load(open('last_result.json')); print(f'composite: {r[\"composite\"]}')"
+# The last line of stdout is JSON with the composite score
 ```
 
 ## Git Discipline
 
-- Branch: `autoresearch/main`
-- Commit BEFORE running each experiment
-- If improvement → keep commit
-- If worse/crash → `git reset --hard HEAD~1`
+- Commit BEFORE each experiment run
+- If improvement (lower composite) → keep
+- If worse → `git reset --hard HEAD~1`
 
-## Key Context
+## Key Insight
 
-- Python's `sorted()` is C code (Powersort/Timsort). Beating it in pure Python is extremely hard.
-- A composite score of 0.95 would be remarkable
-- Even matching 1.0 with a novel algorithm is worth documenting
-- Failed experiments still teach — always log insights in strategies.md
-- Python stdlib only — no pip packages
+Unlike Python, you're now competing at the SAME level as qsort — both are compiled C.
+The wins come from:
+1. Eliminating qsort's function pointer overhead (inline comparisons)
+2. Better algorithms (pdqsort, adaptive sorts)
+3. Better cache behavior
+4. Branchless techniques
+5. Pattern detection and specialization
 
-## Progress Reports
-
-Every 15 minutes, update STATUS.md with experiment count, current best, mode breakdown, and next steps.
+A composite of 0.5 (2x faster than qsort) is achievable. 0.3 (3x faster) would be exceptional.
