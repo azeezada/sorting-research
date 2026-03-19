@@ -63,6 +63,57 @@ static inline int med3v(int a, int b, int c) {
     }
 }
 
+/* Integer square root using binary search */
+static inline int isqrt(int n) {
+    if (n < 2) return n;
+    int x = n;
+    int y = (x + 1) / 2;
+    while (y < x) {
+        x = y;
+        y = (x + n / x) / 2;
+    }
+    return x;
+}
+
+/* sqrt(N) recursive sampling for better pivot selection */
+static inline int sqrt_pivot_selection(int *arr, int lo, int hi) {
+    int n = hi - lo + 1;
+    
+    /* For small arrays, use median-of-three */
+    if (n <= 32) {
+        int mid = lo + n / 2;
+        return med3v(arr[lo], arr[mid], arr[hi]);
+    }
+    
+    /* Sample sqrt(n) elements evenly spaced */
+    int sample_size = isqrt(n);
+    if (sample_size < 3) sample_size = 3;
+    if (sample_size > 64) sample_size = 64; /* Cap to avoid overhead */
+    
+    int samples[64];
+    int step = n / sample_size;
+    if (step == 0) step = 1;
+    
+    for (int i = 0; i < sample_size; i++) {
+        int pos = lo + (i * step);
+        if (pos > hi) pos = hi;
+        samples[i] = arr[pos];
+    }
+    
+    /* Sort samples to find median */
+    for (int i = 1; i < sample_size; i++) {
+        int key = samples[i];
+        int j = i - 1;
+        while (j >= 0 && samples[j] > key) {
+            samples[j + 1] = samples[j];
+            j--;
+        }
+        samples[j + 1] = key;
+    }
+    
+    return samples[sample_size / 2];
+}
+
 /* Cache-friendly ninther: use stride that fits in cache lines */
 static inline int ninther(int *arr, int lo, int hi) {
     int n = hi - lo;
@@ -79,27 +130,15 @@ static inline int ninther(int *arr, int lo, int hi) {
     return med3v(a, b, c);
 }
 
-/* ---- True Branchless Partition Using Arithmetic ---- */
-static inline int partition_branchless(int *arr, int lo, int hi, int pivot) {
-    int write_left = lo;
-    
-    for (int i = lo; i <= hi; i++) {
-        int val = arr[i];
-        int is_less = val < pivot;  /* 0 or 1 */
-        
-        /* Branchless swap using arithmetic: only swap if is_less == 1 */
-        int to_swap = is_less * (arr[write_left] - val);  /* 0 if not swapping */
-        arr[i] = val + to_swap;  /* val + 0 = val, or val + (other-val) = other */
-        arr[write_left] = arr[write_left] - to_swap;  /* other - 0 = other, or other - (other-val) = val */
-        
-        /* Branchless increment of write_left */
-        write_left += is_less;
-    }
-    
-    return write_left;
+/* Sorting networks removed - using insertion sort for small arrays for correctness */
+
+static void network_sort(int *arr, int n) {
+    /* Use insertion sort for all small arrays to avoid sorting network bugs */
+    if (n <= 1) return;
+    isort(arr, n);
 }
 
-/* ---- Three-way branchless introsort ---- */
+/* ---- Three-way introsort ---- */
 static void introsort(int *arr, int lo, int hi, int depth) {
     while (hi - lo >= ISORT_THRESHOLD) {
         if (depth == 0) {
@@ -111,43 +150,39 @@ static void introsort(int *arr, int lo, int hi, int depth) {
         int n = hi - lo + 1;
         int pivot;
 
-        if (n >= 64) {
+        if (n >= 128) {
+            pivot = sqrt_pivot_selection(arr, lo, hi);
+        } else if (n >= 32) {
             pivot = ninther(arr, lo, hi);
         } else {
             int mid = lo + n / 2;
             pivot = med3v(arr[lo], arr[mid], arr[hi]);
         }
 
-        /* First pass: partition < pivot vs >= pivot using branchless method */
-        int mid = partition_branchless(arr, lo, hi, pivot);
-        
-        /* Second pass: partition = pivot vs > pivot in the >= section */
-        int eq_end = mid;
-        for (int i = mid; i <= hi; i++) {
-            if (arr[i] == pivot) {
-                /* Move equal elements to the front of >= section */
-                if (i != eq_end) {
-                    int t = arr[i]; arr[i] = arr[eq_end]; arr[eq_end] = t;
-                }
-                eq_end++;
+        /* Dutch National Flag three-way partition */
+        int lt = lo, gt = hi, i = lo;
+        while (i <= gt) {
+            if (arr[i] < pivot) {
+                int t = arr[lt]; arr[lt++] = arr[i]; arr[i++] = t;
+            } else if (arr[i] > pivot) {
+                int t = arr[gt]; arr[gt--] = arr[i]; arr[i] = t;
+            } else {
+                i++;
             }
         }
 
-        /* Now we have: [lo, mid): <pivot, [mid, eq_end): =pivot, [eq_end, hi]: >pivot */
-        
-        int left_size = mid - lo;
-        int right_size = hi - eq_end + 1;
+        int left_n  = lt - lo;
+        int right_n = hi - gt;
 
-        /* Recurse on smaller partition first, tail-call on larger */
-        if (left_size <= right_size) {
-            if (mid > lo) introsort(arr, lo, mid - 1, depth);
-            lo = eq_end;
+        if (left_n <= right_n) {
+            if (lt > lo) introsort(arr, lo, lt - 1, depth);
+            lo = gt + 1;
         } else {
-            if (eq_end <= hi) introsort(arr, eq_end, hi, depth);
-            hi = mid - 1;
+            if (gt < hi) introsort(arr, gt + 1, hi, depth);
+            hi = lt - 1;
         }
     }
-    if (hi > lo) isort(arr + lo, hi - lo + 1);
+    if (hi > lo) network_sort(arr + lo, hi - lo + 1);
 }
 
 /*
