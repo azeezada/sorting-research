@@ -63,14 +63,19 @@ static inline int med3v(int a, int b, int c) {
     }
 }
 
-/* Ninther: median of three medians-of-three from 9 samples */
+/* Cache-friendly ninther: use stride that fits in cache lines */
 static inline int ninther(int *arr, int lo, int hi) {
     int n = hi - lo;
-    int s = n / 8;
+    /* Use smaller stride for better cache locality */
+    int s = (n >= 512) ? n / 16 : n / 8; 
     int m = lo + n / 2;
-    int a = med3v(arr[lo],       arr[lo + s],     arr[lo + 2*s]);
-    int b = med3v(arr[m - s],    arr[m],           arr[m + s]);
-    int c = med3v(arr[hi - 2*s], arr[hi - s],     arr[hi]);
+    /* Clamp samples to ensure they're within bounds */
+    int lo_end = lo + 2*s < hi ? lo + 2*s : hi;
+    int hi_start = hi - 2*s > lo ? hi - 2*s : lo;
+    
+    int a = med3v(arr[lo], arr[lo + s < hi ? lo + s : hi], arr[lo_end]);
+    int b = med3v(arr[m - s > lo ? m - s : lo], arr[m], arr[m + s < hi ? m + s : hi]);
+    int c = med3v(arr[hi_start], arr[hi - s > lo ? hi - s : lo], arr[hi]);
     return med3v(a, b, c);
 }
 
