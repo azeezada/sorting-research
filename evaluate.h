@@ -38,6 +38,10 @@ typedef enum {
     DIST_SAWTOOTH,
     DIST_ALL_EQUAL,
     DIST_PIPE_REVERSED,
+    DIST_ZIPFIAN,
+    DIST_BIMODAL,
+    DIST_ADVERSARIAL,
+    DIST_LARGE_N,
     DIST_COUNT
 } distribution_t;
 
@@ -70,6 +74,10 @@ void gen_random_tail(int *arr, size_t n, uint64_t seed);
 void gen_sawtooth(int *arr, size_t n, uint64_t seed);
 void gen_all_equal(int *arr, size_t n, uint64_t seed);
 void gen_pipe_reversed(int *arr, size_t n, uint64_t seed);
+void gen_zipfian(int *arr, size_t n, uint64_t seed);
+void gen_bimodal(int *arr, size_t n, uint64_t seed);
+void gen_adversarial(int *arr, size_t n, uint64_t seed);
+void gen_large_n(int *arr, size_t n, uint64_t seed);
 
 /* Generate array for a given distribution */
 void gen_distribution(distribution_t dist, int *arr, size_t n, uint64_t seed);
@@ -120,13 +128,34 @@ typedef struct {
 score_result_t compute_composite(bench_result_t *candidate, bench_result_t *baseline, bool verbose);
 
 /* ============================================================
- * BASELINE
+ * BASELINES
  * ============================================================
- * qsort-based baseline (stdlib). Used as comparison target.
+ * Multiple baseline algorithms for comparison.
  */
-void baseline_sort(int *arr, size_t n);
+void baseline_sort(int *arr, size_t n);  /* stdlib qsort */
+void pdqsort_baseline(int *arr, size_t n);  /* Pattern-defeating quicksort */
+void ipnsort_baseline(int *arr, size_t n);  /* Instruction-parallel network sort */
+
+#define NUM_BASELINES 3
+extern const char *BASELINE_NAMES[NUM_BASELINES];
+extern sort_fn_t BASELINE_FUNCTIONS[NUM_BASELINES];
+
+/* Multiple baseline scoring */
+typedef struct {
+    double composite[NUM_BASELINES];  /* Composite score against each baseline */
+    double weighted_sum[NUM_BASELINES];
+    double penalties[NUM_BASELINES];
+    double ratios[NUM_BASELINES][DIST_COUNT];  /* candidate/baseline ratio per dist per baseline */
+} multi_score_result_t;
+
+multi_score_result_t compute_multi_baseline_composite(bench_result_t *candidate, 
+                                                    bench_result_t baselines[NUM_BASELINES], 
+                                                    bool verbose);
 
 /* Run full evaluation pipeline */
 int run_evaluation(sort_fn_t candidate_sort, bool quick_mode, bool json_mode, bool baseline_mode, bool verbose);
+
+/* Run evaluation against multiple SOTA baselines */
+int run_sota_evaluation(sort_fn_t candidate_sort, bool quick_mode, bool json_mode, bool verbose);
 
 #endif /* EVALUATE_H */

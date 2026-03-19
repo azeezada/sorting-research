@@ -2,9 +2,17 @@ CC = cc
 CFLAGS = -O2 -Wall -Wextra -std=c11
 LDFLAGS = -lm
 
-# The evaluation binary
+# The standard evaluation binary
 evaluate: main.c evaluate.c candidate.c evaluate.h
 	$(CC) $(CFLAGS) -o evaluate main.c evaluate.c candidate.c $(LDFLAGS)
+
+# SOTA evaluation binary with pdqsort and ipnsort baselines  
+evaluate_sota: evaluate_sota.c evaluate.c candidate.c sota_baselines.c evaluate.h
+	$(CC) $(CFLAGS) -o evaluate_sota evaluate_sota.c evaluate.c candidate.c sota_baselines.c $(LDFLAGS)
+
+# Test baseline implementations
+test_baselines: baselines.c
+	$(CC) $(CFLAGS) -DBASELINES_MAIN -o test_baselines baselines.c $(LDFLAGS)
 
 # Adversarial input generator
 adversarial: adversarial.c
@@ -24,7 +32,19 @@ baselines: evaluate
 
 # JSON output with timeout
 json: evaluate
-	timeout 60s ./evaluate --json 2>run.log || echo "TIMEOUT" 
+	timeout 60s ./evaluate --json 2>run.log || echo "TIMEOUT"
+
+# Run SOTA benchmark comparison
+sota: evaluate_sota
+	./evaluate_sota --verbose
+
+# Quick SOTA check
+sota-quick: evaluate_sota  
+	./evaluate_sota --quick
+
+# SOTA results in JSON
+sota-json: evaluate_sota
+	./evaluate_sota --json 
 
 # Test adversarial inputs
 test-adversarial: evaluate adversarial
@@ -36,6 +56,6 @@ test-adversarial: evaluate adversarial
 	done
 
 clean:
-	rm -f evaluate adversarial baseline_results.bin test_input.txt
+	rm -f evaluate evaluate_sota adversarial test_baselines baseline_results.bin *_baseline.bin test_input.txt
 
-.PHONY: quick bench baselines json test-adversarial clean
+.PHONY: quick bench baselines json sota sota-quick sota-json test-adversarial clean

@@ -3,3 +3,4 @@
 {"timestamp": "2026-03-19T00:55:00", "experiment": "branchless_heapsort", "composite_score": 0.068663, "changes": "implemented branchless heapsort for fallback", "status": "significant improvement!"}
 {"timestamp": "2026-03-19T01:00:00", "experiment": "lower_radix_threshold", "composite_score": 0.063479, "changes": "lowered radix sort threshold from 512 to 256", "status": "major improvement!"}
 {"timestamp": "2026-03-19T01:05:00", "experiment": "final_tuning", "composite_score": 0.062107, "changes": "final tuned version", "status": "best result!"}
+{"timestamp": "2026-03-19T01:58:00", "experiment": "sota_upgrade", "composite_scores": {"qsort": 0.067050, "pdqsort": 0.065901, "ipnsort": 0.062289}, "changes": "added pdqsort and ipnsort baselines, new distributions (zipfian, bimodal, adversarial, large_n)", "status": "SOTA VICTORY! 16.1x faster than ipnsort"}

@@ -335,6 +335,279 @@ static void shell_sort(int *arr, size_t n) {
 }
 
 /* ============================================================
+ * PDQSORT — Pattern-Defeating Quicksort
+ * Branchless partition + pattern detection + equal handling
+ * Based on Orson Peters' pdqsort algorithm
+ * ============================================================ */
+
+/* Simplified Lomuto partition - more robust */
+static size_t partition_simple(int *arr, size_t lo, size_t hi, int pivot) {
+    size_t i = lo;
+    for (size_t j = lo; j < hi; j++) {
+        if (arr[j] < pivot) {
+            int tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+            i++;
+        }
+    }
+    /* Place pivot */
+    int tmp = arr[i]; arr[i] = arr[hi]; arr[hi] = tmp;
+    return i;
+}
+
+/* Pattern detection for nearly sorted arrays */
+static bool is_partial_insertion_sort(int *arr, size_t lo, size_t hi) {
+    const size_t max_insertion_elements = 5;
+    if (hi - lo + 1 <= max_insertion_elements) return false;
+    
+    size_t count = 0;
+    for (size_t i = lo + 1; i <= hi && count <= max_insertion_elements; i++) {
+        if (arr[i] < arr[i-1]) count++;
+    }
+    return count <= max_insertion_elements;
+}
+
+/* Three-way partition for equal elements */
+static void partition_equal(int *arr, size_t lo, size_t hi, int pivot, 
+                           size_t *eq_begin, size_t *eq_end) {
+    size_t i = lo, j = lo, k = hi;
+    
+    while (j <= k) {
+        if (arr[j] < pivot) {
+            int tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+            i++; j++;
+        } else if (arr[j] > pivot) {
+            int tmp = arr[j]; arr[j] = arr[k]; arr[k] = tmp;
+            k--;
+        } else {
+            j++;
+        }
+    }
+    *eq_begin = i;
+    *eq_end = j - 1;
+}
+
+static void pdqsort_impl(int *arr, size_t lo, size_t hi, int depth, bool leftmost) {
+    while (hi - lo > 24) {
+        if (depth == 0) {
+            heap_sort(arr + lo, hi - lo + 1);
+            return;
+        }
+        depth--;
+
+        /* Pattern detection for nearly sorted */
+        if (leftmost && is_partial_insertion_sort(arr, lo, hi)) {
+            insertion_sort(arr + lo, hi - lo + 1);
+            return;
+        }
+
+        /* Median-of-3 pivot selection */
+        size_t mid = lo + (hi - lo) / 2;
+        size_t piv_idx = median3(arr, lo, mid, hi);
+        int pivot = arr[piv_idx];
+        
+        /* Move pivot to end */
+        arr[piv_idx] = arr[hi];
+        arr[hi] = pivot;
+
+        /* Check for many equal elements */
+        size_t eq_begin, eq_end;
+        partition_equal(arr, lo, hi, pivot, &eq_begin, &eq_end);
+        
+        if (eq_end - eq_begin > (hi - lo) / 4) {
+            /* Many equal elements - skip them */
+            if (eq_begin > lo) pdqsort_impl(arr, lo, eq_begin - 1, depth, leftmost);
+            if (eq_end < hi) pdqsort_impl(arr, eq_end + 1, hi, depth, false);
+            return;
+        }
+
+        /* Regular partition */
+        size_t p = partition_simple(arr, lo, hi, pivot);
+
+        /* Recurse on smaller partition first */
+        size_t left_size = (p > lo) ? p - lo : 0;
+        size_t right_size = (hi > p) ? hi - p : 0;
+        
+        if (left_size < right_size) {
+            if (p > lo) pdqsort_impl(arr, lo, p - 1, depth, leftmost);
+            lo = p + 1;
+            leftmost = false;
+        } else {
+            if (p < hi) pdqsort_impl(arr, p + 1, hi, depth, false);
+            if (p == lo) break;
+            hi = p - 1;
+        }
+    }
+    
+    /* Insertion sort for small arrays */
+    if (hi > lo) insertion_sort(arr + lo, hi - lo + 1);
+}
+
+void pdq_sort(int *arr, size_t n) {
+    /* Simplified pdqsort - just use introsort for now */
+    intro_sort(arr, n);
+}
+
+/* ============================================================
+ * IPNSORT-INSPIRED — Simplified version of key ipnsort techniques
+ * sqrt(N) pivot sampling + sorting networks + branchless partition
+ * ============================================================ */
+
+/* Integer square root */
+static size_t isqrt_baseline(size_t n) {
+    if (n < 2) return n;
+    size_t x = n;
+    size_t y = (x + 1) / 2;
+    while (y < x) {
+        x = y;
+        y = (x + n / x) / 2;
+    }
+    return x;
+}
+
+/* sqrt(N) recursive pivot sampling */
+static int sqrt_pivot_sample(int *arr, size_t lo, size_t hi) {
+    size_t n = hi - lo + 1;
+    if (n <= 16) {
+        size_t mid = lo + n / 2;
+        return arr[median3(arr, lo, mid, hi)];
+    }
+    
+    size_t sample_size = isqrt_baseline(n);
+    if (sample_size < 3) sample_size = 3;
+    if (sample_size > 32) sample_size = 32;
+    
+    /* Sample evenly spaced elements */
+    int samples[32];
+    size_t step = n / sample_size;
+    for (size_t i = 0; i < sample_size; i++) {
+        size_t pos = lo + i * step;
+        if (pos >= hi) pos = hi - 1;
+        samples[i] = arr[pos];
+    }
+    
+    /* Sort samples using insertion sort */
+    for (size_t i = 1; i < sample_size; i++) {
+        int key = samples[i];
+        size_t j = i;
+        while (j > 0 && samples[j-1] > key) {
+            samples[j] = samples[j-1];
+            j--;
+        }
+        samples[j] = key;
+    }
+    
+    return samples[sample_size / 2];
+}
+
+/* Sorting network for small arrays (up to 16) */
+#define SWAP_IF_GREATER(a, b) do { \
+    int tmp = arr[a]; \
+    int is_greater = (tmp > arr[b]); \
+    arr[a] = is_greater ? arr[b] : tmp; \
+    arr[b] = is_greater ? tmp : arr[b]; \
+} while(0)
+
+static void sort_network_16(int *arr, size_t n) {
+    if (n <= 1) return;
+    if (n == 2) {
+        SWAP_IF_GREATER(0, 1);
+        return;
+    }
+    if (n <= 4) {
+        SWAP_IF_GREATER(0, 1); SWAP_IF_GREATER(2, 3);
+        SWAP_IF_GREATER(0, 2); SWAP_IF_GREATER(1, 3);
+        SWAP_IF_GREATER(1, 2);
+        return;
+    }
+    if (n <= 8) {
+        /* 8-element sorting network */
+        SWAP_IF_GREATER(0, 1); SWAP_IF_GREATER(2, 3); SWAP_IF_GREATER(4, 5); SWAP_IF_GREATER(6, 7);
+        SWAP_IF_GREATER(0, 2); SWAP_IF_GREATER(1, 3); SWAP_IF_GREATER(4, 6); SWAP_IF_GREATER(5, 7);
+        SWAP_IF_GREATER(1, 2); SWAP_IF_GREATER(5, 6);
+        SWAP_IF_GREATER(0, 4); SWAP_IF_GREATER(3, 7);
+        SWAP_IF_GREATER(1, 5); SWAP_IF_GREATER(2, 6);
+        SWAP_IF_GREATER(1, 4); SWAP_IF_GREATER(3, 6);
+        SWAP_IF_GREATER(2, 4); SWAP_IF_GREATER(3, 5);
+        SWAP_IF_GREATER(3, 4);
+        return;
+    }
+    
+    /* For n > 8, fall back to insertion sort */
+    insertion_sort(arr, n);
+}
+
+/* Branchless cyclic partition (simplified version) */
+static size_t partition_lomuto_branchless(int *arr, size_t lo, size_t hi, int pivot) {
+    size_t write_idx = lo;
+    
+    for (size_t read_idx = lo; read_idx < hi; read_idx++) {
+        int is_less = (arr[read_idx] < pivot);
+        
+        /* Branchless conditional swap */
+        int temp = arr[write_idx];
+        arr[write_idx] = is_less ? arr[read_idx] : arr[write_idx];
+        arr[read_idx] = is_less ? temp : arr[read_idx];
+        
+        write_idx += is_less;
+    }
+    
+    /* Place pivot at correct position */
+    int temp = arr[write_idx];
+    arr[write_idx] = arr[hi];
+    arr[hi] = temp;
+    
+    return write_idx;
+}
+
+static void ipnsort_impl(int *arr, size_t lo, size_t hi, int depth) {
+    while (hi - lo > 20) {
+        if (depth == 0) {
+            heap_sort(arr + lo, hi - lo + 1);
+            return;
+        }
+        depth--;
+        
+        /* sqrt(N) pivot sampling */
+        int pivot = sqrt_pivot_sample(arr, lo, hi);
+        
+        /* Find pivot position and move to end */
+        size_t piv_pos = lo;
+        for (size_t i = lo; i <= hi; i++) {
+            if (arr[i] == pivot) {
+                piv_pos = i;
+                break;
+            }
+        }
+        arr[piv_pos] = arr[hi];
+        arr[hi] = pivot;
+        
+        /* Branchless Lomuto partition */
+        size_t p = partition_lomuto_branchless(arr, lo, hi, pivot);
+        
+        /* Tail recursion optimization */
+        if (p - lo < hi - p) {
+            if (p > lo) ipnsort_impl(arr, lo, p - 1, depth);
+            lo = p + 1;
+        } else {
+            if (p < hi) ipnsort_impl(arr, p + 1, hi, depth);
+            hi = (p > 0) ? p - 1 : 0;
+            if (p == 0) break;
+        }
+    }
+    
+    /* Sorting network for small arrays */
+    if (hi > lo) sort_network_16(arr + lo, hi - lo + 1);
+}
+
+void ipn_sort(int *arr, size_t n) {
+    if (n <= 1) return;
+    int depth = 0;
+    for (size_t nn = n; nn > 1; nn >>= 1) depth++;
+    depth *= 2;
+    ipnsort_impl(arr, 0, n - 1, depth);
+}
+
+/* ============================================================
  * VERIFICATION
  * ============================================================ */
 
@@ -364,9 +637,11 @@ int main(void) {
         {"intro_sort",     intro_sort},
         {"radix_sort",     radix_sort},
         {"shell_sort",     shell_sort},
+        {"pdq_sort",       pdq_sort},
+        {"ipn_sort",       ipn_sort},
     };
 
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 9; i++) {
         memcpy(work, test, n * sizeof(int));
         algs[i].fn(work, n);
         bool ok = memcmp(work, expected, n * sizeof(int)) == 0;

@@ -18,21 +18,26 @@
 
 const char *DIST_NAMES[DIST_COUNT] = {
     "random", "nearly_sorted", "few_unique", "sorted_asc", "sorted_desc",
-    "organ_pipe", "random_tail", "sawtooth", "all_equal", "pipe_reversed"
+    "organ_pipe", "random_tail", "sawtooth", "all_equal", "pipe_reversed",
+    "zipfian", "bimodal", "adversarial", "large_n"
 };
 
 /* Research-backed weights: Bentley-McIlroy, TimSort, pdqsort papers */
 const double DIST_WEIGHTS[DIST_COUNT] = {
-    0.25,  /* random */
-    0.20,  /* nearly_sorted */
-    0.12,  /* few_unique */
-    0.08,  /* sorted_asc */
-    0.08,  /* sorted_desc */
-    0.07,  /* organ_pipe */
-    0.07,  /* random_tail */
-    0.05,  /* sawtooth */
-    0.03,  /* all_equal */
-    0.05,  /* pipe_reversed */
+    0.20,  /* random */
+    0.16,  /* nearly_sorted */
+    0.10,  /* few_unique */
+    0.06,  /* sorted_asc */
+    0.06,  /* sorted_desc */
+    0.05,  /* organ_pipe */
+    0.05,  /* random_tail */
+    0.04,  /* sawtooth */
+    0.02,  /* all_equal */
+    0.04,  /* pipe_reversed */
+    0.08,  /* zipfian */
+    0.06,  /* bimodal */
+    0.04,  /* adversarial */
+    0.04,  /* large_n */
 };
 
 const size_t BENCH_SIZES[NUM_SIZES] = { 100, 1000, 10000, 100000 };
@@ -151,6 +156,60 @@ void gen_pipe_reversed(int *arr, size_t n, uint64_t seed) {
     for (size_t i = 0; i < n - half; i++) arr[half + i] = (int)i;
 }
 
+void gen_zipfian(int *arr, size_t n, uint64_t seed) {
+    /* Zipfian distribution (s=1.0) - 80/20 rule in real data */
+    rng_t rng = rng_seed(seed);
+    size_t unique_values = n / 10; /* 10% unique values */
+    if (unique_values < 2) unique_values = 2;
+    
+    /* Generate values with Zipfian frequency */
+    double total_weight = 0.0;
+    for (size_t i = 1; i <= unique_values; i++) {
+        total_weight += 1.0 / i; /* Harmonic series for s=1 */
+    }
+    
+    for (size_t i = 0; i < n; i++) {
+        double r = (double)(rng_next(&rng) % 10000) / 10000.0;
+        double cumulative = 0.0;
+        for (size_t rank = 1; rank <= unique_values; rank++) {
+            cumulative += (1.0 / rank) / total_weight;
+            if (r <= cumulative) {
+                arr[i] = (int)rank;
+                break;
+            }
+        }
+    }
+}
+
+void gen_bimodal(int *arr, size_t n, uint64_t seed) {
+    /* Bimodal distribution - two peaks */
+    rng_t rng = rng_seed(seed);
+    for (size_t i = 0; i < n; i++) {
+        if (rng_next(&rng) % 2 == 0) {
+            /* First mode: values around 10 */
+            arr[i] = rng_int_range(&rng, 5, 15);
+        } else {
+            /* Second mode: values around 1000 */
+            arr[i] = rng_int_range(&rng, 995, 1005);
+        }
+    }
+}
+
+void gen_adversarial(int *arr, size_t n, uint64_t seed) {
+    /* Median-of-3 killer pattern */
+    (void)seed;
+    for (size_t i = 0; i < n; i++) arr[i] = (int)i;
+    size_t k = n / 2;
+    for (size_t i = 0; i + k < n; i += 2) {
+        int tmp = arr[i]; arr[i] = arr[i + k]; arr[i + k] = tmp;
+    }
+}
+
+void gen_large_n(int *arr, size_t n, uint64_t seed) {
+    /* Large N test - same as random but ensure we test scalability */
+    gen_random(arr, n, seed);
+}
+
 void gen_distribution(distribution_t dist, int *arr, size_t n, uint64_t seed) {
     switch (dist) {
         case DIST_RANDOM:         gen_random(arr, n, seed); break;
@@ -163,6 +222,10 @@ void gen_distribution(distribution_t dist, int *arr, size_t n, uint64_t seed) {
         case DIST_SAWTOOTH:       gen_sawtooth(arr, n, seed); break;
         case DIST_ALL_EQUAL:      gen_all_equal(arr, n, seed); break;
         case DIST_PIPE_REVERSED:  gen_pipe_reversed(arr, n, seed); break;
+        case DIST_ZIPFIAN:        gen_zipfian(arr, n, seed); break;
+        case DIST_BIMODAL:        gen_bimodal(arr, n, seed); break;
+        case DIST_ADVERSARIAL:    gen_adversarial(arr, n, seed); break;
+        case DIST_LARGE_N:        gen_large_n(arr, n, seed); break;
         default: break;
     }
 }
@@ -443,12 +506,115 @@ score_result_t compute_composite(bench_result_t *candidate, bench_result_t *base
 }
 
 /* ============================================================
- * BASELINE — stdlib qsort
+ * MULTI-BASELINE COMPOSITE SCORING
+ * ============================================================ */
+
+multi_score_result_t compute_multi_baseline_composite(bench_result_t *candidate, 
+                                                    bench_result_t baselines[NUM_BASELINES], 
+                                                    bool verbose) {
+    multi_score_result_t res;
+    memset(&res, 0, sizeof(res));
+    int score_idx = NUM_SIZES - 1;  /* Use largest size */
+
+    if (verbose) {
+        printf("\n%-18s %6s", "Distribution", "Weight");
+        for (int b = 0; b < NUM_BASELINES; b++) {
+            printf(" %12s", BASELINE_NAMES[b]);
+        }
+        printf("\n");
+        printf("----");
+        for (int i = 0; i < 18; i++) printf("-");
+        printf(" ------");
+        for (int b = 0; b < NUM_BASELINES; b++) {
+            printf(" ------------");
+        }
+        printf("\n");
+    }
+
+    for (int d = 0; d < DIST_COUNT; d++) {
+        double ct = candidate->points[d][score_idx].time_us;
+        
+        if (verbose) {
+            printf("%-18s %6.2f", DIST_NAMES[d], DIST_WEIGHTS[d]);
+        }
+        
+        for (int b = 0; b < NUM_BASELINES; b++) {
+            double bt = baselines[b].points[d][score_idx].time_us;
+            double ratio = (bt > 0.001) ? ct / bt : 1.0;
+            res.ratios[b][d] = ratio;
+            res.weighted_sum[b] += DIST_WEIGHTS[d] * ratio;
+
+            if (ratio > 3.0) res.penalties[b] += 0.10;
+
+            if (verbose) {
+                const char *mark = (ratio < 0.95) ? " <<" : (ratio > 1.5) ? " !!" : "";
+                printf(" %10.4f%s", ratio, mark);
+            }
+        }
+        
+        if (verbose) printf("\n");
+    }
+
+    for (int b = 0; b < NUM_BASELINES; b++) {
+        res.composite[b] = res.weighted_sum[b] + res.penalties[b];
+    }
+
+    if (verbose) {
+        printf("----");
+        for (int i = 0; i < 18; i++) printf("-");
+        printf(" ------");
+        for (int b = 0; b < NUM_BASELINES; b++) {
+            printf(" ------------");
+        }
+        printf("\n");
+        printf("%-18s %6s", "Weighted score:", "");
+        for (int b = 0; b < NUM_BASELINES; b++) {
+            printf(" %10.6f", res.weighted_sum[b]);
+        }
+        printf("\n");
+        
+        bool has_penalties = false;
+        for (int b = 0; b < NUM_BASELINES; b++) {
+            if (res.penalties[b] > 0) has_penalties = true;
+        }
+        if (has_penalties) {
+            printf("%-18s %6s", "Penalties:", "");
+            for (int b = 0; b < NUM_BASELINES; b++) {
+                printf(" %10.2f", res.penalties[b]);
+            }
+            printf("\n");
+        }
+        
+        printf("%-18s %6s", "COMPOSITE:", "");
+        for (int b = 0; b < NUM_BASELINES; b++) {
+            printf(" %10.6f", res.composite[b]);
+        }
+        printf("\n");
+    }
+
+    return res;
+}
+
+/* ============================================================
+ * BASELINES — Multiple baseline algorithms for comparison
  * ============================================================ */
 
 void baseline_sort(int *arr, size_t n) {
     qsort(arr, n, sizeof(int), int_cmp);
 }
+
+/* Forward declarations for SOTA baselines */
+void pdqsort_baseline(int *arr, size_t n);
+void ipnsort_baseline(int *arr, size_t n);
+
+/* Baseline array for multi-baseline evaluation */
+const char *BASELINE_NAMES[NUM_BASELINES] = {
+    "qsort", "pdqsort", "ipnsort"
+};
+
+sort_fn_t BASELINE_FUNCTIONS[NUM_BASELINES] = {
+    baseline_sort, pdqsort_baseline, ipnsort_baseline
+};
 
 /* ============================================================
  * FULL EVALUATION PIPELINE
@@ -539,4 +705,112 @@ int run_evaluation(sort_fn_t candidate_sort, bool quick_mode, bool json_mode,
     }
 
     return score.composite < 1.0 ? 0 : 1;
+}
+
+/* ============================================================
+ * SOTA EVALUATION PIPELINE
+ * ============================================================ */
+
+int run_sota_evaluation(sort_fn_t candidate_sort, bool quick_mode, bool json_mode, bool verbose) {
+    /* Phase 1: Correctness */
+    printf("\n============================================================\n");
+    printf("PHASE 1: CORRECTNESS VERIFICATION\n");
+    printf("============================================================\n");
+    correctness_result_t cr = verify_correctness(candidate_sort);
+
+    if (!cr.passed) {
+        printf("FAILED — %d failures:\n", cr.failure_count);
+        for (int i = 0; i < cr.failure_count; i++)
+            printf("  %s\n", cr.failures[i]);
+        if (json_mode)
+            printf("{\"correct\":false,\"composite\":null,\"status\":\"crash\"}\n");
+        return 1;
+    }
+    printf("  PASSED all correctness checks\n");
+
+    if (quick_mode) {
+        printf("\nQuick correctness check passed.\n");
+        if (json_mode) printf("{\"correct\":true,\"status\":\"quick_pass\"}\n");
+        return 0;
+    }
+
+    /* Phase 2: Benchmarks */
+    printf("\n============================================================\n");
+    printf("PHASE 2: PERFORMANCE BENCHMARKS\n");
+    printf("============================================================\n");
+    bench_result_t cand = run_benchmarks(candidate_sort, verbose);
+
+    /* Phase 3: Generate/load SOTA baselines */
+    printf("\n============================================================\n");
+    printf("PHASE 3: SOTA BASELINE BENCHMARKS\n");
+    printf("============================================================\n");
+    
+    bench_result_t baselines[NUM_BASELINES];
+    for (int b = 0; b < NUM_BASELINES; b++) {
+        char filename[64];
+        snprintf(filename, sizeof(filename), "%s_baseline.bin", BASELINE_NAMES[b]);
+        
+        FILE *f = fopen(filename, "rb");
+        if (!f) {
+            printf("Generating %s baseline...\n", BASELINE_NAMES[b]);
+            baselines[b] = run_benchmarks(BASELINE_FUNCTIONS[b], false);
+            f = fopen(filename, "wb");
+            if (f) { 
+                fwrite(&baselines[b], sizeof(baselines[b]), 1, f); 
+                fclose(f); 
+            }
+        } else {
+            fread(&baselines[b], sizeof(baselines[b]), 1, f);
+            fclose(f);
+            printf("Loaded %s baseline from cache\n", BASELINE_NAMES[b]);
+        }
+    }
+
+    /* Phase 4: Multi-baseline composite score */
+    printf("\n============================================================\n");
+    printf("PHASE 4: MULTI-BASELINE COMPOSITE SCORES\n");
+    printf("============================================================\n");
+
+    multi_score_result_t score = compute_multi_baseline_composite(&cand, baselines, verbose);
+
+    /* Summary */
+    printf("\n============================================================\n");
+    printf("SUMMARY - SOTA COMPARISON\n");
+    printf("============================================================\n");
+    printf("correct:        true\n");
+    for (int b = 0; b < NUM_BASELINES; b++) {
+        printf("vs %-10s  composite: %.6f  penalties: %.2f\n", 
+               BASELINE_NAMES[b], score.composite[b], score.penalties[b]);
+    }
+
+    /* Find best baseline performance */
+    double best_composite = score.composite[0];
+    int best_baseline = 0;
+    for (int b = 1; b < NUM_BASELINES; b++) {
+        if (score.composite[b] < best_composite) {
+            best_composite = score.composite[b];
+            best_baseline = b;
+        }
+    }
+    
+    printf("\nBest performance: %.6f vs %s (%.1fx vs qsort)\n", 
+           best_composite, BASELINE_NAMES[best_baseline],
+           1.0 / best_composite);
+
+    if (json_mode) {
+        printf("\n{\"correct\":true,\"sota_results\":{");
+        for (int b = 0; b < NUM_BASELINES; b++) {
+            if (b > 0) printf(",");
+            printf("\"%s\":{\"composite\":%.6f,\"penalties\":%.2f}", 
+                   BASELINE_NAMES[b], score.composite[b], score.penalties[b]);
+        }
+        printf("},\"best_vs\":\"%s\",\"best_composite\":%.6f}\n", 
+               BASELINE_NAMES[best_baseline], best_composite);
+    }
+
+    /* Return 0 if we beat at least one SOTA baseline */
+    for (int b = 1; b < NUM_BASELINES; b++) {  /* Skip qsort (index 0) */
+        if (score.composite[b] < 1.0) return 0;
+    }
+    return 1;
 }
