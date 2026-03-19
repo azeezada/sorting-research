@@ -277,7 +277,7 @@ void candidate_sort(int *arr, size_t n) {
             if (samples[a] != samples[a-1]) unique++;
         }
 
-        if (unique <= 12) {
+        if (unique <= 16) {
             /* Few unique values → counting sort */
             int mn = arr[0], mx = arr[0];
             for (size_t i = 1; i < n; i++) {
