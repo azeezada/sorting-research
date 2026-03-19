@@ -1,12 +1,13 @@
 /*
- * candidate.c — Introsort with Ninther + Counting Sort for few_unique
+ * candidate.c — Introsort with Ninther + Counting Sort + Radix Sort
  *
- * Exp 7: Add counting sort dispatch for few_unique distributions
- * - Sample 64 elements to estimate unique count
- * - If few unique values (≤ sqrt(n) heuristic), use counting sort variant
- * - Counting sort: find min/max, allocate counts[max-min+1], fill, reconstruct
- * - Falls back to introsort for high-cardinality data
- * - Ninther pivot preserved for structured distribution handling
+ * Exp 8: LSD radix sort for random/general integer data
+ * - Base-256 LSD radix sort (4 passes for 32-bit ints)
+ * - Handles signed integers by flipping sign bit
+ * - For small n (<= 1024), just use introsort (radix overhead not worth it)
+ * - For few_unique: counting sort (O(n) with low constant)
+ * - For sorted/reverse/equal: O(n) detection with early exit
+ * - For random large n: radix sort should be ~2x faster than comparison sort
  */
 
 #include <stdlib.h>
@@ -119,13 +120,65 @@ static void introsort(int *arr, int lo, int hi, int depth) {
 }
 
 /*
+ * LSD Radix sort (base-256, 4 passes) for 32-bit signed integers.
+ * Convert to unsigned (flip sign bit) to handle negative numbers.
+ * Returns false if malloc fails.
+ */
+static bool lsd_radix_sort(int *arr, size_t n) {
+    uint32_t *buf = (uint32_t *)malloc(n * sizeof(uint32_t));
+    uint32_t *tmp = (uint32_t *)malloc(n * sizeof(uint32_t));
+    if (!buf || !tmp) { free(buf); free(tmp); return false; }
+
+    /* Convert signed to unsigned ordering: flip sign bit */
+    for (size_t i = 0; i < n; i++)
+        buf[i] = (uint32_t)arr[i] ^ 0x80000000u;
+
+    uint32_t counts[4][256] = {{0}};
+
+    /* Count all 4 bytes in a single pass */
+    for (size_t i = 0; i < n; i++) {
+        uint32_t v = buf[i];
+        counts[0][v & 0xFF]++;
+        counts[1][(v >> 8) & 0xFF]++;
+        counts[2][(v >> 16) & 0xFF]++;
+        counts[3][(v >> 24) & 0xFF]++;
+    }
+
+    /* 4 passes, one per byte */
+    for (int pass = 0; pass < 4; pass++) {
+        uint32_t *cnt = counts[pass];
+        /* Prefix sum */
+        uint32_t total = 0;
+        for (int b = 0; b < 256; b++) {
+            uint32_t c = cnt[b];
+            cnt[b] = total;
+            total += c;
+        }
+        /* Scatter */
+        int shift = pass * 8;
+        for (size_t i = 0; i < n; i++) {
+            uint32_t v = buf[i];
+            int bucket = (v >> shift) & 0xFF;
+            tmp[cnt[bucket]++] = v;
+        }
+        /* Swap buf and tmp */
+        uint32_t *t = buf; buf = tmp; tmp = t;
+    }
+
+    /* Convert back to signed and write result */
+    for (size_t i = 0; i < n; i++)
+        arr[i] = (int)(buf[i] ^ 0x80000000u);
+
+    free(buf);
+    free(tmp);
+    return true;
+}
+
+/*
  * Counting sort for small integer ranges.
- * Only called when we know range is manageable.
- * Uses malloc; falls back if too large.
  */
 static bool counting_sort(int *arr, size_t n, int mn, int mx) {
     long long range = (long long)mx - mn + 1;
-    /* Only use if range is at most 4*n (reasonable memory) and < 4M */
     if (range > (long long)(4 * n) || range > 4000000LL) return false;
 
     size_t *counts = (size_t *)calloc((size_t)range, sizeof(size_t));
@@ -188,26 +241,19 @@ void candidate_sort(int *arr, size_t n) {
     }
 
     /*
-     * Sample 64 evenly spaced elements to estimate:
-     * 1. unique count (few_unique detection)
-     * 2. min/max for counting sort feasibility
+     * Sample 64 evenly spaced elements to estimate unique count.
+     * Few unique → counting sort.
+     * Many unique → radix sort (for large n).
      */
     {
         int samples[64];
         size_t step = n / 64;
         if (step == 0) step = 1;
         int k = 0;
-        int smin = arr[0], smax = arr[0];
-        for (size_t j = 0; j < n && k < 64; j += step) {
-            int v = arr[j];
-            samples[k++] = v;
-            if (v < smin) smin = v;
-            if (v > smax) smax = v;
-        }
+        for (size_t j = 0; j < n && k < 64; j += step)
+            samples[k++] = arr[j];
 
-        /* Count unique values in sample */
-        /* Simple sort+count: sort the 64 samples, count distinct */
-        /* Use insertion sort on samples */
+        /* Sort samples to count unique */
         for (int a = 1; a < k; a++) {
             int key = samples[a], b = a - 1;
             while (b >= 0 && samples[b] > key) { samples[b+1] = samples[b]; b--; }
@@ -218,16 +264,17 @@ void candidate_sort(int *arr, size_t n) {
             if (samples[a] != samples[a-1]) unique++;
         }
 
-        /* If few unique values in sample (≤ 8 out of 64), try counting sort */
-        /* This strongly suggests few_unique distribution */
         if (unique <= 8) {
-            /* Find actual min/max */
+            /* Few unique values → counting sort */
             int mn = arr[0], mx = arr[0];
             for (size_t i = 1; i < n; i++) {
                 if (arr[i] < mn) mn = arr[i];
                 if (arr[i] > mx) mx = arr[i];
             }
             if (counting_sort(arr, n, mn, mx)) return;
+        } else if (n >= 2048) {
+            /* Large array with many unique values → radix sort */
+            if (lsd_radix_sort(arr, n)) return;
         }
     }
 
