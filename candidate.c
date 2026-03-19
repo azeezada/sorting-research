@@ -79,7 +79,27 @@ static inline int ninther(int *arr, int lo, int hi) {
     return med3v(a, b, c);
 }
 
-/* ---- Three-way introsort ---- */
+/* ---- True Branchless Partition Using Arithmetic ---- */
+static inline int partition_branchless(int *arr, int lo, int hi, int pivot) {
+    int write_left = lo;
+    
+    for (int i = lo; i <= hi; i++) {
+        int val = arr[i];
+        int is_less = val < pivot;  /* 0 or 1 */
+        
+        /* Branchless swap using arithmetic: only swap if is_less == 1 */
+        int to_swap = is_less * (arr[write_left] - val);  /* 0 if not swapping */
+        arr[i] = val + to_swap;  /* val + 0 = val, or val + (other-val) = other */
+        arr[write_left] = arr[write_left] - to_swap;  /* other - 0 = other, or other - (other-val) = val */
+        
+        /* Branchless increment of write_left */
+        write_left += is_less;
+    }
+    
+    return write_left;
+}
+
+/* ---- Three-way branchless introsort ---- */
 static void introsort(int *arr, int lo, int hi, int depth) {
     while (hi - lo >= ISORT_THRESHOLD) {
         if (depth == 0) {
@@ -98,27 +118,33 @@ static void introsort(int *arr, int lo, int hi, int depth) {
             pivot = med3v(arr[lo], arr[mid], arr[hi]);
         }
 
-        /* Dutch National Flag three-way partition */
-        int lt = lo, gt = hi, i = lo;
-        while (i <= gt) {
-            if (arr[i] < pivot) {
-                int t = arr[lt]; arr[lt++] = arr[i]; arr[i++] = t;
-            } else if (arr[i] > pivot) {
-                int t = arr[gt]; arr[gt--] = arr[i]; arr[i] = t;
-            } else {
-                i++;
+        /* First pass: partition < pivot vs >= pivot using branchless method */
+        int mid = partition_branchless(arr, lo, hi, pivot);
+        
+        /* Second pass: partition = pivot vs > pivot in the >= section */
+        int eq_end = mid;
+        for (int i = mid; i <= hi; i++) {
+            if (arr[i] == pivot) {
+                /* Move equal elements to the front of >= section */
+                if (i != eq_end) {
+                    int t = arr[i]; arr[i] = arr[eq_end]; arr[eq_end] = t;
+                }
+                eq_end++;
             }
         }
 
-        int left_n  = lt - lo;
-        int right_n = hi - gt;
+        /* Now we have: [lo, mid): <pivot, [mid, eq_end): =pivot, [eq_end, hi]: >pivot */
+        
+        int left_size = mid - lo;
+        int right_size = hi - eq_end + 1;
 
-        if (left_n <= right_n) {
-            if (lt > lo) introsort(arr, lo, lt - 1, depth);
-            lo = gt + 1;
+        /* Recurse on smaller partition first, tail-call on larger */
+        if (left_size <= right_size) {
+            if (mid > lo) introsort(arr, lo, mid - 1, depth);
+            lo = eq_end;
         } else {
-            if (gt < hi) introsort(arr, gt + 1, hi, depth);
-            hi = lt - 1;
+            if (eq_end <= hi) introsort(arr, eq_end, hi, depth);
+            hi = mid - 1;
         }
     }
     if (hi > lo) isort(arr + lo, hi - lo + 1);

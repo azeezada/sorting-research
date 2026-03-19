@@ -128,9 +128,41 @@ Append to `results.tsv` (tab-separated):
 commit\tcomposite\tstatus\tmode\tdescription
 ```
 
-## NEVER STOP
+## Stagnation Detection & Response Protocol
 
-Run experiments indefinitely. If stuck:
+After EACH experiment, compute:
+```
+improvement = (prev_best - new_composite) / prev_best * 100%
+```
+
+Track: `consecutive_minimal_improvements` (where improvement < 0.5%)
+
+**Stagnation Triggers:**
+- If `consecutive_minimal_improvements >= 5`: **PLATEAU DETECTED**
+- If `composite < 0.10 AND no improvement > 0.5% in 10 experiments`: **VICTORY CONDITION**
+
+**Response Protocol:**
+1. **PLATEAU DETECTED**:
+   - Log "PLATEAU DETECTED" to strategies.md
+   - Switch to **Adversarial mode** for 3 experiments
+   - If still stuck, enter **MOONSHOT mode** (accept 2x regression budget for 5 experiments)
+   - If moonshot fails after 5 attempts, **STOP and request human review**
+
+2. **VICTORY CONDITION**:
+   - Current algorithm is mature
+   - Write `VICTORY.md` summarizing approach
+   - Shift to maintenance mode (adversarial testing only)
+   - Request human review for new research direction
+
+**Moonshot Protocol:**
+- Allow experiments with up to 2x regression (composite up to 0.14 if current best is 0.07)
+- Burn through 5 wildly different approaches from research_prompts.md
+- If any shows promise (≥1% improvement), merge back to main strategy
+- If all fail, record learnings and declare research problem "solved"
+
+## NEVER STOP (Updated)
+
+Run experiments indefinitely unless stagnation protocol triggers. If stuck but not stagnated:
 1. Re-read baselines.c for structural ideas
 2. Re-read research_prompts.md for creative angles
 3. Combine previous near-misses
