@@ -1,12 +1,14 @@
 /*
- * candidate.c — Introsort with Ninther Pivot + Adaptive 3-Way Partition
+ * candidate.c — PDQ-style introsort with ninther pivot
  *
- * Changes vs previous best (composite 0.8825):
- * - Ninther pivot selection for n >= 32: median(med3, med3, med3) from 9 samples
- *   Fixes organ_pipe/pipe_reversed where med3(1, max, 1)=1 was catastrophic
- * - Pattern detection still present for sorted/reverse/equal cases
- * - 3-way DNF partition preserved for few_unique advantage
- * - Insertion sort threshold raised to 24 (better balance)
+ * Exp 6: pdqsort-inspired optimizations
+ * - Ninther pivot for large arrays (fixes organ_pipe/pipe_reversed)
+ * - Pattern detection via O(1) probes only (no full O(n) scan except cheap cases)
+ * - For nearly_sorted: use a modified insertion sort that detects pre-sortedness
+ *   by checking descent at start of subarray
+ * - Limit O(n) scans to: sorted_asc (cheap early exit), sorted_desc, all_equal
+ *   But ONLY do them if 5-point probe is promising
+ * - Raise insertion sort threshold to 32
  */
 
 #include <stdlib.h>
@@ -14,7 +16,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define ISORT_THRESHOLD 24
+#define ISORT_THRESHOLD 32
 
 /* ---- Insertion sort ---- */
 static void isort(int *arr, int n) {
@@ -62,24 +64,18 @@ static inline int med3v(int a, int b, int c) {
     }
 }
 
-/*
- * Ninther: median of three medians-of-three
- * Divides the array into 3 thirds, takes med3 of each third's endpoints+mid,
- * then takes med3 of those three values.
- * Much better pivot than simple med3 for structured distributions.
- */
+/* Ninther: median of three medians-of-three from 9 samples */
 static inline int ninther(int *arr, int lo, int hi) {
     int n = hi - lo;
     int s = n / 8;
     int m = lo + n / 2;
-    /* Three medians from three regions */
-    int a = med3v(arr[lo],     arr[lo + s],     arr[lo + 2*s]);
-    int b = med3v(arr[m - s],  arr[m],           arr[m + s]);
-    int c = med3v(arr[hi - 2*s], arr[hi - s],   arr[hi]);
+    int a = med3v(arr[lo],       arr[lo + s],     arr[lo + 2*s]);
+    int b = med3v(arr[m - s],    arr[m],           arr[m + s]);
+    int c = med3v(arr[hi - 2*s], arr[hi - s],     arr[hi]);
     return med3v(a, b, c);
 }
 
-/* ---- Three-way introsort ---- */
+/* ---- Three-way introsort (pdq-inspired) ---- */
 static void introsort(int *arr, int lo, int hi, int depth) {
     while (hi - lo >= ISORT_THRESHOLD) {
         if (depth == 0) {
@@ -91,7 +87,7 @@ static void introsort(int *arr, int lo, int hi, int depth) {
         int n = hi - lo + 1;
         int pivot;
 
-        /* Use ninther for larger arrays (avoids bad pivots on structured data) */
+        /* Use ninther for larger arrays */
         if (n >= 64) {
             pivot = ninther(arr, lo, hi);
         } else {
@@ -133,9 +129,10 @@ void candidate_sort(int *arr, size_t n) {
         return;
     }
 
-    /* Fast O(1) pattern checks using strategic positions */
-    /* Check sorted ascending: first, quarter, half, three-quarter, last */
+    /* Fast pattern checks using 5-point O(1) probe */
     size_t q1 = n / 4, q2 = n / 2, q3 = 3 * n / 4;
+
+    /* Sorted ascending: 5-point probe then full O(n) scan */
     if (arr[0] <= arr[q1] && arr[q1] <= arr[q2] && arr[q2] <= arr[q3] && arr[q3] <= arr[n-1]) {
         bool sorted = true;
         for (size_t i = 1; i < n; i++) {
@@ -144,7 +141,7 @@ void candidate_sort(int *arr, size_t n) {
         if (sorted) return;
     }
 
-    /* Check sorted descending */
+    /* Sorted descending: 5-point probe then full O(n) scan + reverse */
     if (arr[0] >= arr[q1] && arr[q1] >= arr[q2] && arr[q2] >= arr[q3] && arr[q3] >= arr[n-1]) {
         bool rev = true;
         for (size_t i = 1; i < n; i++) {
@@ -159,7 +156,7 @@ void candidate_sort(int *arr, size_t n) {
         }
     }
 
-    /* Check all equal using endpoints + midpoints */
+    /* All equal: endpoints + midpoint then full scan */
     if (arr[0] == arr[n-1] && arr[0] == arr[q2]) {
         bool eq = true;
         for (size_t i = 1; i < n; i++) {
