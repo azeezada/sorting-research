@@ -203,7 +203,9 @@ static bool counting_sort(int *arr, size_t n, int mn, int mx) {
     size_t idx = 0;
     for (long long v = 0; v < range; v++) {
         size_t cnt = counts[v];
+        if (cnt == 0) continue;
         int val = (int)(v + mn);
+        /* Use memset-style fill when value fits in int patterns */
         for (size_t c = 0; c < cnt; c++)
             arr[idx++] = val;
     }
