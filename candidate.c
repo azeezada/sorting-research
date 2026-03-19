@@ -285,7 +285,7 @@ void candidate_sort(int *arr, size_t n) {
                 if (arr[i] > mx) mx = arr[i];
             }
             if (counting_sort(arr, n, mn, mx)) return;
-        } else if (n >= 1024) {
+        } else if (n >= 512) {
             /* Large array with many unique values → radix sort */
             if (lsd_radix_sort(arr, n)) return;
         }
