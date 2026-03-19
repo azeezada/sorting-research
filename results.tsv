@@ -5,3 +5,11 @@ baf4051	0.5931	keep	refiner	ninther+counting-sort-few-unique
 1220894	0.6232	baseline	refiner	starting point from main agent
 dd12db7	0.279206	keep	refiner	threshold 16 - major improvement
 0e8cddc	0.258912	keep	refiner	cache-friendly ninther - best result
+9eae015	0.2662	keep	refiner	radix+counting+ninther-threshold24
+274f332	0.1631	keep	refiner	radix-skip-trivial-passes
+0ab2f7d	0.1601	keep	refiner	radix-threshold-1024
+fc055fa	0.1591	keep	refiner	radix-threshold-512
+7c3579f	0.1415	keep	refiner	counting-range-8n-unique12
+c2bec6a	0.1382	keep	refiner	counting-unique16-range8n
+8843b37	0.0701	keep	explorer	sample-range-counting-sort
+bccf8f7	0.0700	keep	refiner	counting-cnt0-skip
