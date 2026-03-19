@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define ISORT_THRESHOLD 16
+#define ISORT_THRESHOLD 24
 
 /* ---- Insertion sort ---- */
 static void isort(int *arr, int n) {
