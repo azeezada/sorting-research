@@ -19,25 +19,32 @@
 const char *DIST_NAMES[DIST_COUNT] = {
     "random", "nearly_sorted", "few_unique", "sorted_asc", "sorted_desc",
     "organ_pipe", "random_tail", "sawtooth", "all_equal", "pipe_reversed",
-    "zipfian", "bimodal", "adversarial", "large_n"
+    "zipfian", "bimodal", "adversarial", "large_n",
+    "full_range_64bit", "float_bits", "sparse_huge_range", "random_64bit_ints",
+    "anti_radix"
 };
 
 /* Research-backed weights: Bentley-McIlroy, TimSort, pdqsort papers */
 const double DIST_WEIGHTS[DIST_COUNT] = {
-    0.20,  /* random */
-    0.16,  /* nearly_sorted */
-    0.10,  /* few_unique */
-    0.06,  /* sorted_asc */
-    0.06,  /* sorted_desc */
-    0.05,  /* organ_pipe */
-    0.05,  /* random_tail */
-    0.04,  /* sawtooth */
+    0.14,  /* random */
+    0.11,  /* nearly_sorted */
+    0.07,  /* few_unique */
+    0.04,  /* sorted_asc */
+    0.04,  /* sorted_desc */
+    0.03,  /* organ_pipe */
+    0.03,  /* random_tail */
+    0.03,  /* sawtooth */
     0.02,  /* all_equal */
-    0.04,  /* pipe_reversed */
-    0.08,  /* zipfian */
-    0.06,  /* bimodal */
-    0.04,  /* adversarial */
-    0.04,  /* large_n */
+    0.03,  /* pipe_reversed */
+    0.06,  /* zipfian */
+    0.05,  /* bimodal */
+    0.03,  /* adversarial */
+    0.03,  /* large_n */
+    0.08,  /* full_range_64bit */
+    0.08,  /* float_bits */
+    0.08,  /* sparse_huge_range */
+    0.06,  /* random_64bit_ints */
+    0.10,  /* anti_radix - highest weight for hardest test */
 };
 
 const size_t BENCH_SIZES[NUM_SIZES] = { 100, 1000, 10000, 100000 };
@@ -210,6 +217,103 @@ void gen_large_n(int *arr, size_t n, uint64_t seed) {
     gen_random(arr, n, seed);
 }
 
+void gen_full_range_64bit(int *arr, size_t n, uint64_t seed) {
+    /* Full 64-bit range integers truncated to 32-bit - 
+     * This breaks counting sort due to huge range (2^32 values)
+     * and breaks radix sort efficiency with sparse high-order bits */
+    rng_t rng = rng_seed(seed);
+    for (size_t i = 0; i < n; i++) {
+        /* Generate 64-bit value and truncate to signed 32-bit */
+        uint64_t val64 = rng_next(&rng);
+        arr[i] = (int)(val64 & 0xFFFFFFFF);
+        /* Sign extend if necessary */
+        if (arr[i] & 0x80000000) {
+            arr[i] = (int)((uint32_t)arr[i]); /* Proper signed conversion */
+        }
+    }
+}
+
+void gen_float_bits(int *arr, size_t n, uint64_t seed) {
+    /* Float bit patterns cast as integers - creates weird distributions
+     * that break pattern detection and radix sort assumptions */
+    rng_t rng = rng_seed(seed);
+    for (size_t i = 0; i < n; i++) {
+        /* Generate random float and reinterpret as int */
+        union { float f; int i; } convert;
+        convert.f = (float)rng_next(&rng) / (float)UINT64_MAX;
+        convert.f *= 1000000.0f; /* Scale to reasonable range */
+        arr[i] = convert.i;
+    }
+}
+
+void gen_sparse_huge_range(int *arr, size_t n, uint64_t seed) {
+    /* Sparse values across huge range - range >> n, making counting sort O(range) */
+    rng_t rng = rng_seed(seed);
+    const int HUGE_RANGE = 1000000000; /* 1 billion range for 100K elements */
+    for (size_t i = 0; i < n; i++) {
+        /* Generate sparse values with big gaps */
+        int base = rng_int_range(&rng, 0, HUGE_RANGE - 1000);
+        arr[i] = base + (int)(rng_next(&rng) % 100); /* Small clusters in huge range */
+    }
+}
+
+void gen_random_64bit_ints(int *arr, size_t n, uint64_t seed) {
+    /* True 64-bit random integers mapped to 32-bit space via hash
+     * Creates high-entropy data that defeats most optimizations */
+    rng_t rng = rng_seed(seed);
+    for (size_t i = 0; i < n; i++) {
+        uint64_t val = rng_next(&rng);
+        /* Hash down to 32-bit to preserve entropy across full int range */
+        val ^= val >> 32;
+        val ^= val >> 16; 
+        val ^= val >> 8;
+        arr[i] = (int)(val & 0x7FFFFFFF); /* Keep positive for easier handling */
+        if (rng_next(&rng) & 1) arr[i] = -arr[i]; /* Random signs */
+    }
+}
+
+void gen_anti_radix(int *arr, size_t n, uint64_t seed) {
+    /* Anti-radix distribution: Specifically designed to break LSD radix sort
+     * - Each byte position has maximum entropy (all 256 values present)
+     * - No early termination possible on any pass
+     * - Forces all 4 passes for 32-bit ints
+     * - Defeats counting sort (too many unique values)
+     * This should force fallback to comparison-based sorting */
+    rng_t rng = rng_seed(seed);
+    
+    /* Generate numbers where each byte position is maximally random */
+    for (size_t i = 0; i < n; i++) {
+        /* Construct integer with random byte in each position */
+        uint32_t val = 0;
+        val |= (rng_next(&rng) & 0xFF);         /* Byte 0: random */
+        val |= (rng_next(&rng) & 0xFF) << 8;   /* Byte 1: random */
+        val |= (rng_next(&rng) & 0xFF) << 16;  /* Byte 2: random */
+        val |= (rng_next(&rng) & 0xFF) << 24;  /* Byte 3: random */
+        
+        arr[i] = (int)val;
+        
+        /* Mix in some negative values to break sign-bit optimizations */
+        if (rng_next(&rng) & 1) {
+            arr[i] = -arr[i];
+        }
+    }
+    
+    /* Ensure we have exactly 256 different values in each byte position
+     * by overriding a few elements to guarantee maximum entropy */
+    if (n >= 1024) {
+        for (int byte_pos = 0; byte_pos < 4; byte_pos++) {
+            for (int byte_val = 0; byte_val < 256; byte_val++) {
+                size_t idx = (byte_pos * 256 + byte_val) % n;
+                uint32_t old_val = (uint32_t)abs(arr[idx]);
+                /* Clear the target byte and set it to byte_val */
+                uint32_t mask = ~(0xFFU << (byte_pos * 8));
+                uint32_t new_val = (old_val & mask) | (byte_val << (byte_pos * 8));
+                arr[idx] = (int)new_val;
+            }
+        }
+    }
+}
+
 void gen_distribution(distribution_t dist, int *arr, size_t n, uint64_t seed) {
     switch (dist) {
         case DIST_RANDOM:         gen_random(arr, n, seed); break;
@@ -226,6 +330,11 @@ void gen_distribution(distribution_t dist, int *arr, size_t n, uint64_t seed) {
         case DIST_BIMODAL:        gen_bimodal(arr, n, seed); break;
         case DIST_ADVERSARIAL:    gen_adversarial(arr, n, seed); break;
         case DIST_LARGE_N:        gen_large_n(arr, n, seed); break;
+        case DIST_FULL_RANGE_64BIT: gen_full_range_64bit(arr, n, seed); break;
+        case DIST_FLOAT_BITS:     gen_float_bits(arr, n, seed); break;
+        case DIST_SPARSE_HUGE_RANGE: gen_sparse_huge_range(arr, n, seed); break;
+        case DIST_RANDOM_64BIT_INTS: gen_random_64bit_ints(arr, n, seed); break;
+        case DIST_ANTI_RADIX:     gen_anti_radix(arr, n, seed); break;
         default: break;
     }
 }
@@ -604,8 +713,10 @@ void baseline_sort(int *arr, size_t n) {
 }
 
 /* Forward declarations for SOTA baselines */
-void pdqsort_baseline(int *arr, size_t n);
-void ipnsort_baseline(int *arr, size_t n);
+void pdq_sort(int *arr, size_t n);
+void ipn_sort(int *arr, size_t n);
+#define pdqsort_baseline pdq_sort
+#define ipnsort_baseline ipn_sort
 
 /* Baseline array for multi-baseline evaluation */
 const char *BASELINE_NAMES[NUM_BASELINES] = {

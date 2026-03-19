@@ -618,6 +618,7 @@ static int int_cmp(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
+#ifdef BASELINES_MAIN
 int main(void) {
     const int n = 10000;
     int *test = malloc(n * sizeof(int));
@@ -653,3 +654,4 @@ int main(void) {
 }
 
 #endif
+#endif /* BASELINES_MAIN */

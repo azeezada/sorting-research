@@ -42,6 +42,11 @@ typedef enum {
     DIST_BIMODAL,
     DIST_ADVERSARIAL,
     DIST_LARGE_N,
+    DIST_FULL_RANGE_64BIT,
+    DIST_FLOAT_BITS,
+    DIST_SPARSE_HUGE_RANGE,
+    DIST_RANDOM_64BIT_INTS,
+    DIST_ANTI_RADIX,
     DIST_COUNT
 } distribution_t;
 
@@ -78,6 +83,11 @@ void gen_zipfian(int *arr, size_t n, uint64_t seed);
 void gen_bimodal(int *arr, size_t n, uint64_t seed);
 void gen_adversarial(int *arr, size_t n, uint64_t seed);
 void gen_large_n(int *arr, size_t n, uint64_t seed);
+void gen_full_range_64bit(int *arr, size_t n, uint64_t seed);
+void gen_float_bits(int *arr, size_t n, uint64_t seed);
+void gen_sparse_huge_range(int *arr, size_t n, uint64_t seed);
+void gen_random_64bit_ints(int *arr, size_t n, uint64_t seed);
+void gen_anti_radix(int *arr, size_t n, uint64_t seed);
 
 /* Generate array for a given distribution */
 void gen_distribution(distribution_t dist, int *arr, size_t n, uint64_t seed);

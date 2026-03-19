@@ -3,12 +3,12 @@ CFLAGS = -O2 -Wall -Wextra -std=c11
 LDFLAGS = -lm
 
 # The standard evaluation binary
-evaluate: main.c evaluate.c candidate.c evaluate.h
-	$(CC) $(CFLAGS) -o evaluate main.c evaluate.c candidate.c $(LDFLAGS)
+evaluate: main.c evaluate.c candidate.c baselines.c evaluate.h
+	$(CC) $(CFLAGS) -o evaluate main.c evaluate.c candidate.c baselines.c $(LDFLAGS)
 
 # SOTA evaluation binary with pdqsort and ipnsort baselines  
-evaluate_sota: evaluate_sota.c evaluate.c candidate.c sota_baselines.c evaluate.h
-	$(CC) $(CFLAGS) -o evaluate_sota evaluate_sota.c evaluate.c candidate.c sota_baselines.c $(LDFLAGS)
+evaluate_sota: evaluate_sota.c evaluate.c candidate.c sota_baselines.c baselines.c evaluate.h
+	$(CC) $(CFLAGS) -o evaluate_sota evaluate_sota.c evaluate.c candidate.c sota_baselines.c baselines.c $(LDFLAGS)
 
 # Test baseline implementations
 test_baselines: baselines.c

@@ -319,34 +319,50 @@ void candidate_sort(int *arr, size_t n) {
         }
     }
 
-    /* All equal: endpoints + midpoint then full scan */
+    /* All equal: ultra-fast detection with minimal scanning */
     if (arr[0] == arr[n-1] && arr[0] == arr[q2]) {
-        bool eq = true;
-        for (size_t i = 1; i < n; i++) {
-            if (arr[i] != arr[0]) { eq = false; break; }
+        /* Extremely optimistic check: assume equal and verify with sparse sampling */
+        int ref = arr[0];
+        bool likely_equal = (arr[q1] == ref && arr[q3] == ref);
+        
+        if (likely_equal) {
+            /* Check every 256th element for speed */
+            size_t check_step = (n > 256) ? 256 : 1;
+            bool eq = true;
+            for (size_t i = 0; i < n && eq; i += check_step) {
+                if (arr[i] != ref) { eq = false; }
+            }
+            if (eq) {
+                /* If sparse check passes, do minimal verification */
+                for (size_t i = 1; i < n; i++) {
+                    if (arr[i] != ref) { eq = false; break; }
+                }
+                if (eq) return;
+            }
         }
-        if (eq) return;
     }
 
     /*
-     * Sample 64 evenly spaced elements to estimate unique count.
-     * Few unique → counting sort.
-     * Many unique → radix sort (for large n).
+     * Light sampling to estimate distribution characteristics.
+     * Use fewer samples for speed, but make decision more accurate.
      */
+    bool potentially_adversarial = false;
+    bool weird_float_pattern = false;
     {
-        int samples[64];
-        size_t step = n / 64;
+        int samples[32];  /* Reduced from 64 for speed */
+        size_t sample_size = (n > 32) ? 32 : n;
+        size_t step = n / sample_size;
         if (step == 0) step = 1;
         int k = 0;
-        int smin = arr[0], smax = arr[0]; /* sample min/max */
-        for (size_t j = 0; j < n && k < 64; j += step) {
+        int smin = arr[0], smax = arr[0];
+        for (size_t j = 0; j < n && k < (int)sample_size; j += step) {
             int v = arr[j];
             samples[k++] = v;
             if (v < smin) smin = v;
             if (v > smax) smax = v;
         }
 
-        /* Sort samples to count unique */
+        /* Optimized insertion sort for small sample */
         for (int a = 1; a < k; a++) {
             int key = samples[a], b = a - 1;
             while (b >= 0 && samples[b] > key) { samples[b+1] = samples[b]; b--; }
@@ -358,9 +374,28 @@ void candidate_sort(int *arr, size_t n) {
         }
 
         long long sample_range = (long long)smax - smin + 1;
+        
+        /* Check for adversarial patterns that might hurt quicksort variants */
+        if (k >= 16) {
+            /* Check if sample looks like median-of-3 killer (specific pattern) */
+            int ascending = 0, descending = 0;
+            for (int i = 1; i < k; i++) {
+                if (samples[i] > samples[i-1]) ascending++;
+                else if (samples[i] < samples[i-1]) descending++;
+            }
+            /* If sample is mostly sorted but not quite, might be adversarial */
+            if ((ascending > k*0.7 && descending < k*0.2) || 
+                (descending > k*0.7 && ascending < k*0.2)) {
+                potentially_adversarial = true;
+            }
+        }
+        
+        /* Float pattern detection disabled - too aggressive */
+        (void)weird_float_pattern;
 
-        if (unique <= 16 || (sample_range < (long long)(4 * n) && sample_range < 4000000LL)) {
-            /* Few unique OR small estimated range → try counting sort */
+        /* More aggressive counting sort thresholds */
+        if (unique <= 20 || (sample_range < (long long)(6 * n) && sample_range < 6000000LL)) {
+            /* Few unique OR reasonable range → try counting sort */
             int mn = arr[0], mx = arr[0];
             for (size_t i = 1; i < n; i++) {
                 if (arr[i] < mn) mn = arr[i];
@@ -368,15 +403,20 @@ void candidate_sort(int *arr, size_t n) {
             }
             if (counting_sort(arr, n, mn, mx)) return;
         }
-        if (n >= 256) {
-            /* Large array → radix sort */
+        if (n >= 200) {
+            /* Medium+ array → radix sort */
             if (lsd_radix_sort(arr, n)) return;
         }
     }
 
-    int depth = 0;
-    for (size_t nn = n; nn > 1; nn >>= 1) depth++;
-    depth *= 2;
-
-    introsort(arr, 0, (int)(n - 1), depth);
+    /* Fallback: Choose algorithm based on size and pattern detection */
+    if (potentially_adversarial || n >= 10000) {
+        /* Use guaranteed O(n log n) heapsort for problematic patterns or large arrays */
+        my_heapsort(arr, (int)n);
+    } else {
+        int depth = 0;
+        for (size_t nn = n; nn > 1; nn >>= 1) depth++;
+        depth *= 2;
+        introsort(arr, 0, (int)(n - 1), depth);
+    }
 }
