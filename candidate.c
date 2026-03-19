@@ -263,8 +263,13 @@ void candidate_sort(int *arr, size_t n) {
         size_t step = n / 64;
         if (step == 0) step = 1;
         int k = 0;
-        for (size_t j = 0; j < n && k < 64; j += step)
-            samples[k++] = arr[j];
+        int smin = arr[0], smax = arr[0]; /* sample min/max */
+        for (size_t j = 0; j < n && k < 64; j += step) {
+            int v = arr[j];
+            samples[k++] = v;
+            if (v < smin) smin = v;
+            if (v > smax) smax = v;
+        }
 
         /* Sort samples to count unique */
         for (int a = 1; a < k; a++) {
@@ -277,16 +282,19 @@ void candidate_sort(int *arr, size_t n) {
             if (samples[a] != samples[a-1]) unique++;
         }
 
-        if (unique <= 16) {
-            /* Few unique values → counting sort */
+        long long sample_range = (long long)smax - smin + 1;
+
+        if (unique <= 16 || (sample_range < (long long)(4 * n) && sample_range < 4000000LL)) {
+            /* Few unique OR small estimated range → try counting sort */
             int mn = arr[0], mx = arr[0];
             for (size_t i = 1; i < n; i++) {
                 if (arr[i] < mn) mn = arr[i];
                 if (arr[i] > mx) mx = arr[i];
             }
             if (counting_sort(arr, n, mn, mx)) return;
-        } else if (n >= 512) {
-            /* Large array with many unique values → radix sort */
+        }
+        if (n >= 512) {
+            /* Large array → radix sort */
             if (lsd_radix_sort(arr, n)) return;
         }
     }
