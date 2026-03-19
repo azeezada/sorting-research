@@ -30,25 +30,37 @@ static void isort(int *arr, int n) {
     }
 }
 
-/* ---- Heapsort ---- */
-static void sift_down(int *arr, int root, int end) {
+/* ---- Branchless Heapsort ---- */
+static void sift_down_branchless(int *arr, int root, int end) {
     while (2 * root + 1 <= end) {
-        int child = 2 * root + 1;
-        if (child + 1 <= end && arr[child] < arr[child + 1])
-            child++;
-        if (arr[root] < arr[child]) {
-            int t = arr[root]; arr[root] = arr[child]; arr[child] = t;
-            root = child;
-        } else break;
+        int left_child = 2 * root + 1;
+        int right_child = left_child + 1;
+        
+        /* Branchless selection of larger child */
+        int has_right = right_child <= end;
+        int right_larger = has_right && (arr[right_child] > arr[left_child]);
+        int largest_child = left_child + right_larger;
+        
+        /* Branchless swap if needed */
+        int needs_swap = arr[root] < arr[largest_child];
+        int tmp = arr[root];
+        arr[root] = needs_swap ? arr[largest_child] : arr[root];
+        arr[largest_child] = needs_swap ? tmp : arr[largest_child];
+        
+        /* Branchless loop continuation */
+        root = needs_swap ? largest_child : end + 1; /* Break if no swap */
     }
 }
 
 static void my_heapsort(int *arr, int n) {
+    /* Build heap */
     for (int i = n / 2 - 1; i >= 0; i--)
-        sift_down(arr, i, n - 1);
+        sift_down_branchless(arr, i, n - 1);
+    
+    /* Extract elements */
     for (int end = n - 1; end > 0; end--) {
         int t = arr[0]; arr[0] = arr[end]; arr[end] = t;
-        sift_down(arr, 0, end - 1);
+        sift_down_branchless(arr, 0, end - 1);
     }
 }
 
@@ -150,9 +162,7 @@ static void introsort(int *arr, int lo, int hi, int depth) {
         int n = hi - lo + 1;
         int pivot;
 
-        if (n >= 128) {
-            pivot = sqrt_pivot_selection(arr, lo, hi);
-        } else if (n >= 32) {
+        if (n >= 64) {
             pivot = ninther(arr, lo, hi);
         } else {
             int mid = lo + n / 2;
