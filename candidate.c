@@ -1,9 +1,12 @@
 /*
- * candidate.c — Introsort with Three-Way Partitioning
- * - Three-way (DNF) partitioning: O(n) for all_equal, few_unique
- * - Heapsort fallback at depth limit: O(n log n) guaranteed
- * - Insertion sort for n <= 16
- * - Pattern detection: sorted_asc, sorted_desc, all_equal
+ * candidate.c — Introsort with Ninther Pivot + Adaptive 3-Way Partition
+ *
+ * Changes vs previous best (composite 0.8825):
+ * - Ninther pivot selection for n >= 32: median(med3, med3, med3) from 9 samples
+ *   Fixes organ_pipe/pipe_reversed where med3(1, max, 1)=1 was catastrophic
+ * - Pattern detection still present for sorted/reverse/equal cases
+ * - 3-way DNF partition preserved for few_unique advantage
+ * - Insertion sort threshold raised to 24 (better balance)
  */
 
 #include <stdlib.h>
@@ -11,7 +14,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define ISORT_THRESHOLD 16
+#define ISORT_THRESHOLD 24
 
 /* ---- Insertion sort ---- */
 static void isort(int *arr, int n) {
@@ -49,7 +52,7 @@ static void my_heapsort(int *arr, int n) {
 }
 
 /* ---- Median of three (value) ---- */
-static inline int med3(int a, int b, int c) {
+static inline int med3v(int a, int b, int c) {
     if (a < b) {
         if (b < c) return b;
         return (a < c) ? c : a;
@@ -57,6 +60,23 @@ static inline int med3(int a, int b, int c) {
         if (a < c) return a;
         return (b < c) ? c : b;
     }
+}
+
+/*
+ * Ninther: median of three medians-of-three
+ * Divides the array into 3 thirds, takes med3 of each third's endpoints+mid,
+ * then takes med3 of those three values.
+ * Much better pivot than simple med3 for structured distributions.
+ */
+static inline int ninther(int *arr, int lo, int hi) {
+    int n = hi - lo;
+    int s = n / 8;
+    int m = lo + n / 2;
+    /* Three medians from three regions */
+    int a = med3v(arr[lo],     arr[lo + s],     arr[lo + 2*s]);
+    int b = med3v(arr[m - s],  arr[m],           arr[m + s]);
+    int c = med3v(arr[hi - 2*s], arr[hi - s],   arr[hi]);
+    return med3v(a, b, c);
 }
 
 /* ---- Three-way introsort ---- */
@@ -69,8 +89,15 @@ static void introsort(int *arr, int lo, int hi, int depth) {
         depth--;
 
         int n = hi - lo + 1;
-        int mid = lo + n / 2;
-        int pivot = med3(arr[lo], arr[mid], arr[hi]);
+        int pivot;
+
+        /* Use ninther for larger arrays (avoids bad pivots on structured data) */
+        if (n >= 64) {
+            pivot = ninther(arr, lo, hi);
+        } else {
+            int mid = lo + n / 2;
+            pivot = med3v(arr[lo], arr[mid], arr[hi]);
+        }
 
         /* Dutch National Flag three-way partition */
         int lt = lo, gt = hi, i = lo;
@@ -83,7 +110,6 @@ static void introsort(int *arr, int lo, int hi, int depth) {
                 i++;
             }
         }
-        /* arr[lo..lt-1] < pivot, arr[lt..gt] == pivot, arr[gt+1..hi] > pivot */
 
         int left_n  = lt - lo;
         int right_n = hi - gt;
@@ -107,22 +133,39 @@ void candidate_sort(int *arr, size_t n) {
         return;
     }
 
-    /* Pattern detection — O(n) single pass checks */
-    /* Check sorted ascending */
-    bool asc = true, desc = true, equal = true;
-    for (size_t i = 1; i < n && (asc || desc || equal); i++) {
-        if (arr[i] < arr[i-1]) asc = false;
-        if (arr[i] > arr[i-1]) desc = false;
-        if (arr[i] != arr[i-1]) equal = false;
-    }
-    if (asc || equal) return;  /* already sorted or all equal */
-    if (desc) {
-        /* Reverse in place */
-        size_t lo = 0, hi = n - 1;
-        while (lo < hi) {
-            int t = arr[lo]; arr[lo++] = arr[hi]; arr[hi--] = t;
+    /* Fast O(1) pattern checks using strategic positions */
+    /* Check sorted ascending: first, quarter, half, three-quarter, last */
+    size_t q1 = n / 4, q2 = n / 2, q3 = 3 * n / 4;
+    if (arr[0] <= arr[q1] && arr[q1] <= arr[q2] && arr[q2] <= arr[q3] && arr[q3] <= arr[n-1]) {
+        bool sorted = true;
+        for (size_t i = 1; i < n; i++) {
+            if (arr[i] < arr[i-1]) { sorted = false; break; }
         }
-        return;
+        if (sorted) return;
+    }
+
+    /* Check sorted descending */
+    if (arr[0] >= arr[q1] && arr[q1] >= arr[q2] && arr[q2] >= arr[q3] && arr[q3] >= arr[n-1]) {
+        bool rev = true;
+        for (size_t i = 1; i < n; i++) {
+            if (arr[i] > arr[i-1]) { rev = false; break; }
+        }
+        if (rev) {
+            size_t lo = 0, hi = n - 1;
+            while (lo < hi) {
+                int t = arr[lo]; arr[lo++] = arr[hi]; arr[hi--] = t;
+            }
+            return;
+        }
+    }
+
+    /* Check all equal using endpoints + midpoints */
+    if (arr[0] == arr[n-1] && arr[0] == arr[q2]) {
+        bool eq = true;
+        for (size_t i = 1; i < n; i++) {
+            if (arr[i] != arr[0]) { eq = false; break; }
+        }
+        if (eq) return;
     }
 
     int depth = 0;
