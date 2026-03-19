@@ -192,7 +192,7 @@ static bool lsd_radix_sort(int *arr, size_t n) {
  */
 static bool counting_sort(int *arr, size_t n, int mn, int mx) {
     long long range = (long long)mx - mn + 1;
-    if (range > (long long)(4 * n) || range > 4000000LL) return false;
+    if (range > (long long)(8 * n) || range > 8000000LL) return false;
 
     size_t *counts = (size_t *)calloc((size_t)range, sizeof(size_t));
     if (!counts) return false;
@@ -277,7 +277,7 @@ void candidate_sort(int *arr, size_t n) {
             if (samples[a] != samples[a-1]) unique++;
         }
 
-        if (unique <= 8) {
+        if (unique <= 12) {
             /* Few unique values → counting sort */
             int mn = arr[0], mx = arr[0];
             for (size_t i = 1; i < n; i++) {
