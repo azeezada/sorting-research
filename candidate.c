@@ -366,7 +366,7 @@ void candidate_sort(int *arr, size_t n) {
             }
             if (counting_sort(arr, n, mn, mx)) return;
         }
-        if (n >= 512) {
+        if (n >= 256) {
             /* Large array → radix sort */
             if (lsd_radix_sort(arr, n)) return;
         }
