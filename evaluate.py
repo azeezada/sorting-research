@@ -58,6 +58,8 @@ def gen_random(n, seed=42):
 
 def gen_nearly_sorted(n, seed=42):
     """Sorted with ~1% elements displaced."""
+    if n <= 1:
+        return list(range(n))
     rng = random.Random(seed)
     arr = list(range(n))
     swaps = max(1, n // 100)
@@ -371,7 +373,9 @@ def compute_composite_score(candidate_results, baseline_results, verbose=True):
 
     for dist_name, weight in DISTRIBUTION_WEIGHTS.items():
         cand_time = candidate_results[dist_name][score_size]["time_ms"]
-        base_time = baseline_results[dist_name][score_size]["time_ms"]
+        # Handle JSON string keys from baseline file
+        base_key = score_size if score_size in baseline_results[dist_name] else str(score_size)
+        base_time = baseline_results[dist_name][base_key]["time_ms"]
 
         if base_time == 0:
             normalized = 1.0  # Avoid division by zero
@@ -396,7 +400,8 @@ def compute_composite_score(candidate_results, baseline_results, verbose=True):
     # Memory penalty: check if candidate uses >2x baseline memory
     for dist_name in DISTRIBUTION_WEIGHTS:
         cand_mem = candidate_results[dist_name][score_size]["memory_kb"]
-        base_mem = baseline_results[dist_name][score_size]["memory_kb"]
+        base_key = score_size if score_size in baseline_results[dist_name] else str(score_size)
+        base_mem = baseline_results[dist_name][base_key]["memory_kb"]
         if base_mem > 0 and cand_mem > 2 * base_mem:
             penalties += 0.05
             if verbose:

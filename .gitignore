@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.log
+last_result.json
+baseline_results.json
+memory/
+logs/
+test_inputs/
+strategies.md
+results.tsv
+STATUS.md
