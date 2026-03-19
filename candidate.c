@@ -162,7 +162,9 @@ static void introsort(int *arr, int lo, int hi, int depth) {
         int n = hi - lo + 1;
         int pivot;
 
-        if (n >= 64) {
+        if (n >= 128) {
+            pivot = sqrt_pivot_selection(arr, lo, hi);
+        } else if (n >= 64) {
             pivot = ninther(arr, lo, hi);
         } else {
             int mid = lo + n / 2;
