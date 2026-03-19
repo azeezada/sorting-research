@@ -2,3 +2,6 @@ commit	composite	status	mode	description
 b90a8ad	0.6232	keep	refiner	ninther-pivot+3way-DNF+pattern-detect
 62d2a29	0.6055	keep	refiner	ninther-threshold32
 baf4051	0.5931	keep	refiner	ninther+counting-sort-few-unique
+1220894	0.6232	baseline	refiner	starting point from main agent
+dd12db7	0.279206	keep	refiner	threshold 16 - major improvement
+0e8cddc	0.258912	keep	refiner	cache-friendly ninther - best result

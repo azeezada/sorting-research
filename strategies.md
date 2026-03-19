@@ -1,9 +1,9 @@
 # Strategies — Research State Tracker (C Rewrite)
 
 ## Current Best
-- **Algorithm:** qsort baseline
-- **Composite:** ~1.000
-- **Commit:** (initial)
+- **Algorithm:** Introsort with cache-friendly ninther + threshold 16
+- **Composite:** 0.258912 (3.86x faster than qsort!)
+- **Commit:** 0e8cddc
 
 ## Baseline Performance (qsort on MacBook Air M1, -O2)
 | Distribution | n=100K time |
@@ -33,11 +33,17 @@ _(none yet — fresh start)_
 _(none yet)_
 
 ## Graveyard
-_(none yet)_
+- **Threshold 12:** 0.279562 - slightly worse than 16
+- **Branch prediction hints:** 1.270824 - major regression, likely mispredicted branch patterns
+- **Graduated pivot selection:** 0.285559 - increased overhead outweighed benefits
 
 ## Insights
-- (from Python experiments) Pattern detection via sampling is cheap and effective
+- (from Python experiments) Pattern detection via sampling is cheap and effective  
 - (from Python experiments) Dispatching to specialized algorithms per distribution wins
+- **Insertion sort threshold:** 16 is much better than 32 (0.279 vs 0.623). Smaller arrays benefit significantly from earlier insertion sort switch
+- **Cache-friendly pivot selection:** Using smaller strides in ninther (n/16 for large arrays) improves performance ~7%
+- **Branch prediction:** Adding likely/unlikely hints can backfire badly - compiler may know better
+- **Graduated pivot complexity:** Adding more complex pivot selection for medium arrays adds overhead
 
 ## Next Actions
 1. Establish baseline with current qsort wrapper
