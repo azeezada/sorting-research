@@ -149,9 +149,17 @@ static bool lsd_radix_sort(int *arr, size_t n) {
         counts[3][(v >> 24) & 0xFF]++;
     }
 
-    /* 4 passes, one per byte */
+    /* 4 passes, one per byte; skip passes where all values share same byte */
     for (int pass = 0; pass < 4; pass++) {
         uint32_t *cnt = counts[pass];
+        /* Check if this pass is trivial (all same byte value → already sorted) */
+        /* Find count of the most frequent bucket — if it's n, skip this pass */
+        int has_multiple = 0;
+        for (int b = 0; b < 256 && !has_multiple; b++) {
+            if (cnt[b] > 0 && cnt[b] < (uint32_t)n) has_multiple = 1;
+        }
+        if (!has_multiple) continue; /* All elements have same byte — skip pass */
+
         /* Prefix sum */
         uint32_t total = 0;
         for (int b = 0; b < 256; b++) {
