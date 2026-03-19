@@ -1,14 +1,12 @@
 /*
- * candidate.c — PDQ-style introsort with ninther pivot
+ * candidate.c — Introsort with Ninther + Counting Sort for few_unique
  *
- * Exp 6: pdqsort-inspired optimizations
- * - Ninther pivot for large arrays (fixes organ_pipe/pipe_reversed)
- * - Pattern detection via O(1) probes only (no full O(n) scan except cheap cases)
- * - For nearly_sorted: use a modified insertion sort that detects pre-sortedness
- *   by checking descent at start of subarray
- * - Limit O(n) scans to: sorted_asc (cheap early exit), sorted_desc, all_equal
- *   But ONLY do them if 5-point probe is promising
- * - Raise insertion sort threshold to 32
+ * Exp 7: Add counting sort dispatch for few_unique distributions
+ * - Sample 64 elements to estimate unique count
+ * - If few unique values (≤ sqrt(n) heuristic), use counting sort variant
+ * - Counting sort: find min/max, allocate counts[max-min+1], fill, reconstruct
+ * - Falls back to introsort for high-cardinality data
+ * - Ninther pivot preserved for structured distribution handling
  */
 
 #include <stdlib.h>
@@ -75,7 +73,7 @@ static inline int ninther(int *arr, int lo, int hi) {
     return med3v(a, b, c);
 }
 
-/* ---- Three-way introsort (pdq-inspired) ---- */
+/* ---- Three-way introsort ---- */
 static void introsort(int *arr, int lo, int hi, int depth) {
     while (hi - lo >= ISORT_THRESHOLD) {
         if (depth == 0) {
@@ -87,7 +85,6 @@ static void introsort(int *arr, int lo, int hi, int depth) {
         int n = hi - lo + 1;
         int pivot;
 
-        /* Use ninther for larger arrays */
         if (n >= 64) {
             pivot = ninther(arr, lo, hi);
         } else {
@@ -110,7 +107,6 @@ static void introsort(int *arr, int lo, int hi, int depth) {
         int left_n  = lt - lo;
         int right_n = hi - gt;
 
-        /* Recurse on smaller, iterate on larger */
         if (left_n <= right_n) {
             if (lt > lo) introsort(arr, lo, lt - 1, depth);
             lo = gt + 1;
@@ -122,6 +118,33 @@ static void introsort(int *arr, int lo, int hi, int depth) {
     if (hi > lo) isort(arr + lo, hi - lo + 1);
 }
 
+/*
+ * Counting sort for small integer ranges.
+ * Only called when we know range is manageable.
+ * Uses malloc; falls back if too large.
+ */
+static bool counting_sort(int *arr, size_t n, int mn, int mx) {
+    long long range = (long long)mx - mn + 1;
+    /* Only use if range is at most 4*n (reasonable memory) and < 4M */
+    if (range > (long long)(4 * n) || range > 4000000LL) return false;
+
+    size_t *counts = (size_t *)calloc((size_t)range, sizeof(size_t));
+    if (!counts) return false;
+
+    for (size_t i = 0; i < n; i++)
+        counts[(size_t)(arr[i] - mn)]++;
+
+    size_t idx = 0;
+    for (long long v = 0; v < range; v++) {
+        size_t cnt = counts[v];
+        int val = (int)(v + mn);
+        for (size_t c = 0; c < cnt; c++)
+            arr[idx++] = val;
+    }
+    free(counts);
+    return true;
+}
+
 void candidate_sort(int *arr, size_t n) {
     if (n <= 1) return;
     if (n <= (size_t)ISORT_THRESHOLD) {
@@ -129,10 +152,9 @@ void candidate_sort(int *arr, size_t n) {
         return;
     }
 
-    /* Fast pattern checks using 5-point O(1) probe */
     size_t q1 = n / 4, q2 = n / 2, q3 = 3 * n / 4;
 
-    /* Sorted ascending: 5-point probe then full O(n) scan */
+    /* Sorted ascending: 5-point probe then full scan */
     if (arr[0] <= arr[q1] && arr[q1] <= arr[q2] && arr[q2] <= arr[q3] && arr[q3] <= arr[n-1]) {
         bool sorted = true;
         for (size_t i = 1; i < n; i++) {
@@ -141,7 +163,7 @@ void candidate_sort(int *arr, size_t n) {
         if (sorted) return;
     }
 
-    /* Sorted descending: 5-point probe then full O(n) scan + reverse */
+    /* Sorted descending: 5-point probe then full scan + reverse */
     if (arr[0] >= arr[q1] && arr[q1] >= arr[q2] && arr[q2] >= arr[q3] && arr[q3] >= arr[n-1]) {
         bool rev = true;
         for (size_t i = 1; i < n; i++) {
@@ -163,6 +185,50 @@ void candidate_sort(int *arr, size_t n) {
             if (arr[i] != arr[0]) { eq = false; break; }
         }
         if (eq) return;
+    }
+
+    /*
+     * Sample 64 evenly spaced elements to estimate:
+     * 1. unique count (few_unique detection)
+     * 2. min/max for counting sort feasibility
+     */
+    {
+        int samples[64];
+        size_t step = n / 64;
+        if (step == 0) step = 1;
+        int k = 0;
+        int smin = arr[0], smax = arr[0];
+        for (size_t j = 0; j < n && k < 64; j += step) {
+            int v = arr[j];
+            samples[k++] = v;
+            if (v < smin) smin = v;
+            if (v > smax) smax = v;
+        }
+
+        /* Count unique values in sample */
+        /* Simple sort+count: sort the 64 samples, count distinct */
+        /* Use insertion sort on samples */
+        for (int a = 1; a < k; a++) {
+            int key = samples[a], b = a - 1;
+            while (b >= 0 && samples[b] > key) { samples[b+1] = samples[b]; b--; }
+            samples[b+1] = key;
+        }
+        int unique = 1;
+        for (int a = 1; a < k; a++) {
+            if (samples[a] != samples[a-1]) unique++;
+        }
+
+        /* If few unique values in sample (≤ 8 out of 64), try counting sort */
+        /* This strongly suggests few_unique distribution */
+        if (unique <= 8) {
+            /* Find actual min/max */
+            int mn = arr[0], mx = arr[0];
+            for (size_t i = 1; i < n; i++) {
+                if (arr[i] < mn) mn = arr[i];
+                if (arr[i] > mx) mx = arr[i];
+            }
+            if (counting_sort(arr, n, mn, mx)) return;
+        }
     }
 
     int depth = 0;
